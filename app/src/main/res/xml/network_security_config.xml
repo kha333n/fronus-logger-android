@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logger on the home Wi-Fi only speaks plain HTTP (ESPHome's web page), so cleartext is allowed.
+     Use HTTPS for the backend. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
