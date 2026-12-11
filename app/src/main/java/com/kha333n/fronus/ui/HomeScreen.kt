@@ -1,5 +1,9 @@
 package com.kha333n.fronus.ui
 
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import android.app.Application
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -105,37 +109,38 @@ fun HomeScreen(onOpenDetails: () -> Unit, onOpenAlerts: () -> Unit, vm: HomeView
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    headline(r), fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.W500, letterSpacing = (-0.03).em,
-                )
-                Text(
-                    shortDate(LocalDate.now(ZONE)) + " · " + (ageSec?.let { "updated ${ageText(it)}" } ?: "waiting for data"),
-                    fontSize = 13.sp, color = C.muted,
-                )
-            }
-            Column(Modifier.padding(top = 4.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val fresh = ageSec != null && ageSec < 60
-                StatusPill(
-                    text = when {
-                        ageSec == null -> "Waiting"
-                        fresh -> "Live"
-                        else -> "Delayed"
-                    },
-                    dot = if (fresh) C.battery else C.muted, blink = fresh,
-                    icon = if (s.direct) Icons.wifi else Icons.cloud,
-                    iconDescription = if (s.direct) "Direct on home Wi-Fi" else "Via server",
-                )
-                Text(if (s.direct) "Direct on home Wi-Fi" else "Via server", fontSize = 11.sp, color = C.muted)
-            }
+            // One line: shrinks a little for the longer states instead of wrapping.
+            BasicText(
+                headline(r), modifier = Modifier.weight(1f), maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 24.sp, stepSize = 1.sp),
+                style = LocalTextStyle.current.merge(fontWeight = FontWeight.W500, letterSpacing = (-0.02).em, color = C.text),
+            )
+            val fresh = ageSec != null && ageSec < 60
+            StatusPill(
+                text = when {
+                    ageSec == null -> "Waiting"
+                    fresh -> "Live"
+                    else -> "Delayed"
+                },
+                dot = if (fresh) C.battery else C.muted, blink = fresh,
+                icon = if (s.direct) Icons.wifi else Icons.cloud,
+                iconDescription = if (s.direct) "Direct on home Wi-Fi" else "Via server",
+            )
         }
+        Text(
+            shortDate(LocalDate.now(ZONE)) + " · " + (ageSec?.let { "updated ${ageText(it)}" } ?: "waiting for data") +
+                " · " + (if (s.direct) "home Wi-Fi" else "via server"),
+            fontSize = 13.sp, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
+        )
 
         if (s.error != null) ErrorLine("Can't reach the server: ${s.error}", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
 
-        FlowHero(r, gridLostSince, alertActive = activeAlert != null, onClick = onOpenDetails, modifier = Modifier.padding(top = 4.dp))
+        FlowHero(r, gridLostSince, alertActive = activeAlert != null, onClick = onOpenDetails, modifier = Modifier.padding(top = 12.dp))
 
         activeAlert?.let { AlertBanner(it, onOpenAlerts) }
         BatteryCard(r, extras.settings)
@@ -156,19 +161,19 @@ fun HomeScreen(onOpenDetails: () -> Unit, onOpenAlerts: () -> Unit, vm: HomeView
 
 /** The status headline, from what the inverter is doing now. */
 private fun headline(r: Reading?): String {
-    if (r == null) return "Waiting for\nthe inverter"
+    if (r == null) return "Waiting for data"
     val pv = r.pvW ?: 0.0
     val load = r.loadW ?: 0.0
     return when {
-        r.mode == "F" || r.fault == true -> "Inverter\nfault"
+        r.mode == "F" || r.fault == true -> "Inverter fault"
         // The inverter's "AC charging" flag stays set while the charger is merely allowed,
         // so only the measured charge power decides.
-        r.mode == "L" && r.chargeW > pv + 50 -> "Charging from\ngrid"
-        r.mode == "L" -> "Running on\ngrid"
-        pv > FLOW_MIN_W && pv + FLOW_MIN_W >= load -> "Sun is running\nthe house"
-        pv > FLOW_MIN_W -> "Sun and battery\nrun the house"
-        load > 0 || r.dischargeW > FLOW_MIN_W -> "Running on\nbattery"
-        r.mode == "S" -> "Inverter on\nstandby"
+        r.mode == "L" && r.chargeW > pv + 50 -> "Charging from grid"
+        r.mode == "L" -> "Running on grid"
+        pv > FLOW_MIN_W && pv + FLOW_MIN_W >= load -> "Running on sun"
+        pv > FLOW_MIN_W -> "Sun and battery"
+        load > 0 || r.dischargeW > FLOW_MIN_W -> "Running on battery"
+        r.mode == "S" -> "On standby"
         else -> "All quiet"
     }
 }

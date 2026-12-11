@@ -224,7 +224,7 @@ private fun DayHeading(day: LocalDate) {
 /** time | rail with a coloured dot | title and detail. */
 @Composable
 private fun TimelineRow(e: Event) {
-    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 52.dp)) {
+    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
         Text(hhmm(e.ts), fontSize = 12.sp, color = C.muted, style = Num, modifier = Modifier.width(44.dp).padding(top = 6.dp))
         Box(Modifier.width(28.dp).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.08f)))
@@ -233,7 +233,7 @@ private fun TimelineRow(e: Event) {
                 contentAlignment = Alignment.Center,
             ) { ColorDot(e.color, 10.dp) }
         }
-        Column(Modifier.weight(1f).padding(start = 4.dp, top = 3.dp, bottom = 10.dp)) {
+        Column(Modifier.weight(1f).padding(start = 4.dp, top = 3.dp, bottom = 18.dp)) {
             Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.W500)
             e.text?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp)) }
         }

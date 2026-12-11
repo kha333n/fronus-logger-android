@@ -462,20 +462,20 @@ private fun MoreCard(s: ControlState, vm: ControlViewModel, onPickDate: () -> Un
     val e = s.edit
     Panel(modifier, padding = 16.dp) {
         StepperRow(
-            "Grid-loss alert", "Only when the grid is lost and the battery is at or below this", "${e.gridLostSoc}%",
+            "Grid-loss alert", "When the grid is lost at or below this battery level", "${e.gridLostSoc}%",
             { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc - 5).coerceIn(5, 95)) } },
             { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc + 5).coerceIn(5, 95)) } },
             Modifier.drawHairlineBelow(), changed = e.gridLostSoc != s.saved?.gridLostSoc,
         )
         StepperRow(
-            "Inverter own use", "Drawn from the grid while it is connected, added to grid use", "${e.lossW} W",
+            "Inverter own use", "Its own draw while on grid, counted as grid use", "${e.lossW} W",
             { vm.edit { it.copy(lossW = (it.lossW - 10).coerceIn(0, 500)) } },
             { vm.edit { it.copy(lossW = (it.lossW + 10).coerceIn(0, 500)) } },
             Modifier.drawHairlineBelow(), changed = e.lossW != s.saved?.lossW,
         )
         val priceChanged = s.saved != null && e.tariff != s.saved.tariff
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RowLabel("Electricity price", "Kept with its date, so past days keep their price", priceChanged, Modifier.weight(1f).padding(end = 12.dp))
+            RowLabel("Electricity price", "Past days keep their old price", priceChanged, Modifier.weight(1f).padding(end = 12.dp))
             val shape = RoundedCornerShape(12.dp)
             Row(
                 Modifier.height(44.dp).clip(shape).background(C.bg).border(1.dp, Color.White.copy(alpha = 0.12f), shape).padding(horizontal = 12.dp),

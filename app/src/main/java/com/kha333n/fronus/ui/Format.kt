@@ -59,6 +59,7 @@ fun plainNumber(v: Double): String =
     BigDecimal(v).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 fun ageText(sec: Long): String = when {
+    sec < 5 -> "just now"
     sec < 60 -> "$sec s ago"
     sec < 3600 -> "${sec / 60} min ago"
     sec < 86_400 -> "${sec / 3600} h ago"

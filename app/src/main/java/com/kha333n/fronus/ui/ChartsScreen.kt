@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -600,14 +601,14 @@ private fun BalanceCard(t: Totals, modifier: Modifier) {
 
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Figure("Solar made", t.pvKwh)
-                Figure("From grid", t.gridKwh)
-                Figure("From battery", t.battDischargeKwh)
+                Figure("Solar made", t.pvKwh, C.sun)
+                Figure("From grid", t.gridKwh, C.grid)
+                Figure("From battery", t.battDischargeKwh, C.battery)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Figure("House used", t.loadKwh)
-                Figure("Into battery", t.battChargeKwh)
-                Figure("Own use + losses", losses)
+                Figure("House used", t.loadKwh, C.house)
+                Figure("Into battery", t.battChargeKwh, C.battery.copy(alpha = 0.55f))
+                Figure("Own use + losses", losses, C.info)
             }
         }
 
@@ -635,9 +636,10 @@ private fun ScaledBar(parts: List<Pair<Double, Color>>, fraction: Double, modifi
 }
 
 @Composable
-private fun Figure(label: String, v: Double?) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 13.sp, color = C.muted, modifier = Modifier.weight(1f), maxLines = 1)
+private fun Figure(label: String, v: Double?, color: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(end = 7.dp).size(8.dp).clip(RoundedCornerShape(2.dp)).background(color))
+        Text(label, fontSize = 13.sp, color = C.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(kwhNum(v), fontSize = 13.sp, style = Num)
     }
 }

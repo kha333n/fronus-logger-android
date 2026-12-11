@@ -96,7 +96,7 @@ fun DetailsScreen(onBack: () -> Unit, onOpenControl: () -> Unit, vm: DetailsView
             InfoRow("Frequency", one(r?.outHz, " Hz"))
             InfoRow("Load", watts(r?.loadW))
             InfoRow("Apparent power", whole(r?.loadVa, " VA"))
-            InfoRow("Load", whole(r?.loadPct, "%"), divider = false)
+            InfoRow("Load of rating", whole(r?.loadPct, "%"), divider = false)
         }
         Section("Battery") {
             InfoRow("Charge", pct(r?.soc))

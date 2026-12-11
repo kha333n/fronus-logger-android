@@ -94,8 +94,8 @@ fun Panel(
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, modifier = modifier, fontSize = 30.sp, lineHeight = 33.sp, fontWeight = FontWeight.W500,
-        letterSpacing = (-0.03).em, color = C.text,
+        text, modifier = modifier, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.W500,
+        letterSpacing = (-0.02).em, color = C.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
 }
 

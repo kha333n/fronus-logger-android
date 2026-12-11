@@ -1,5 +1,10 @@
 package com.kha333n.fronus
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -83,6 +88,12 @@ private fun MainScreens() {
             composable("alerts") { AlertsScreen() }
             composable("details") { DetailsScreen(onBack = { nav.popBackStack() }, onOpenControl = { open("control") }) }
         }
+        // Fades content out under the floating navigation and the system buttons.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(0f to C.bg.copy(alpha = 0f), 0.35f to C.bg.copy(alpha = 0.9f), 0.5f to C.bg, 1f to C.bg))
+                .navigationBarsPadding().height(72.dp),
+        )
         PillNav(
             tabs, current,
             onSelect = { if (route == "details" && it.route == "home") nav.popBackStack() else open(it.route) },
