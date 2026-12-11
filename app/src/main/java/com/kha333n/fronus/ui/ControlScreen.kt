@@ -56,6 +56,8 @@ data class ControlValues(
     val outputPriority: Int = 2,
     val chargerPriority: Int = 2,
     val tariff: String = "",
+    val gridLostSoc: Int = 30,     // alert when the grid is lost at or below this battery %
+    val lossW: Int = 100,          // the inverter's own draw from the grid
 )
 
 data class ControlState(
@@ -82,6 +84,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             outputPriority = d.int("output_priority") ?: 2,
             chargerPriority = d.int("charger_priority") ?: 2,
             tariff = r.tariffPerKwh?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "",
+            gridLostSoc = r.gridLostAlertSoc ?: 30,
+            lossW = r.inverterLossW,
         )
     }
 
@@ -115,6 +119,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             outputPriority = pick(edit.outputPriority, oldSaved.outputPriority, fresh.outputPriority),
             chargerPriority = pick(edit.chargerPriority, oldSaved.chargerPriority, fresh.chargerPriority),
             tariff = pick(edit.tariff, oldSaved.tariff, fresh.tariff),
+            gridLostSoc = pick(edit.gridLostSoc, oldSaved.gridLostSoc, fresh.gridLostSoc),
+            lossW = pick(edit.lossW, oldSaved.lossW, fresh.lossW),
         )
     }
 
@@ -129,6 +135,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             if (e.outputPriority != old.outputPriority) put("output_priority", e.outputPriority)
             if (e.chargerPriority != old.chargerPriority) put("charger_priority", e.chargerPriority)
             if (e.tariff != old.tariff) e.tariff.toDoubleOrNull()?.let { put("tariff_per_kwh", it) }
+            if (e.gridLostSoc != old.gridLostSoc) put("grid_lost_alert_soc", e.gridLostSoc)
+            if (e.lossW != old.lossW) put("inverter_loss_w", e.lossW)
         }
         if (changes.isEmpty()) return@launch
         state.update { it.copy(busy = true, error = null) }
@@ -169,7 +177,7 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
                 "Switches the logger's relay on the grid input. It does not change the inverter's own mode.",
                 color = C.muted, fontSize = 12.sp, lineHeight = 17.sp,
             )
-            val modes = mapOf("auto" to "Auto (battery %)", "on" to "Grid on", "off" to "Grid off")
+            val modes = mapOf("auto" to "Auto (%)", "on" to "Grid on", "off" to "Grid off")
             Segmented(modes.values.toList(), modes[e.gridMode] ?: "Grid on", { label ->
                 vm.edit { it.copy(gridMode = modes.entries.first { m -> m.value == label }.key) }
             }, Modifier.fillMaxWidth(), bg = C.bg)
@@ -192,6 +200,28 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
             Text("Charger priority", color = C.muted, fontSize = 12.sp)
             Choice(listOf("Utility", "Solar", "Solar + utility", "Solar only"), e.chargerPriority) { i -> vm.edit { it.copy(chargerPriority = i) } }
             Text("Saved in the inverter's memory: change only when needed.", color = C.faint, fontSize = 11.sp)
+        }
+
+        Card {
+            Text("Grid loss alert", color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "A grid cut alone is only logged. You get an alert when the grid is lost and the battery is at or below:",
+                color = C.muted, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+            Stepper("Battery at or below", e.gridLostSoc, Modifier.fillMaxWidth(),
+                { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc - 5).coerceIn(5, 95)) } },
+                { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc + 5).coerceIn(5, 95)) } })
+        }
+
+        Card {
+            Text("Inverter own use", color = C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "What the inverter draws from the grid for itself while the grid is connected. Added to the grid estimate and savings.",
+                color = C.muted, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+            Stepper("Watts", e.lossW, Modifier.fillMaxWidth(),
+                { vm.edit { it.copy(lossW = (it.lossW - 10).coerceIn(0, 500)) } },
+                { vm.edit { it.copy(lossW = (it.lossW + 10).coerceIn(0, 500)) } }, unit = " W")
         }
 
         Card {
@@ -218,12 +248,12 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
 }
 
 @Composable
-private fun Stepper(label: String, value: Int, modifier: Modifier, onDown: () -> Unit, onUp: () -> Unit) {
+private fun Stepper(label: String, value: Int, modifier: Modifier, onDown: () -> Unit, onUp: () -> Unit, unit: String = "%") {
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(C.bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = C.muted, fontSize = 12.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             StepButton("−", "Lower $label", onDown)
-            Text("$value%", color = C.text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("$value$unit", color = C.text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             StepButton("+", "Raise $label", onUp)
         }
     }

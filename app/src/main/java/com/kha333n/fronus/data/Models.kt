@@ -61,6 +61,7 @@ data class Device(
     val local: LocalInfo? = null,
     @SerialName("active_alerts") val activeAlerts: List<Alert> = emptyList(),
     @SerialName("settings_pending") val settingsPending: Boolean = false,
+    @SerialName("inverter_loss_w") val inverterLossW: Int = 100,
 )
 
 @Serializable
@@ -98,4 +99,6 @@ data class SettingsResponse(
     val pending: Boolean = false,
     @SerialName("tariff_per_kwh") val tariffPerKwh: Double? = null,
     val currency: String = "PKR",
+    @SerialName("grid_lost_alert_soc") val gridLostAlertSoc: Int? = null,
+    @SerialName("inverter_loss_w") val inverterLossW: Int = 100,
 )

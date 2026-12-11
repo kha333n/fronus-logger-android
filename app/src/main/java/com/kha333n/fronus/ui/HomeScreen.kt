@@ -74,6 +74,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val state = MutableStateFlow(HomeState())
 
     @Volatile private var local: LocalInfo? = null
+    @Volatile private var lossW: Int = 100
 
     /** Runs while Home is on screen. */
     suspend fun run() = coroutineScope {
@@ -108,6 +109,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { c.api.device(c.deviceName()) }
             .onSuccess { d ->
                 local = d.local
+                lossW = d.inverterLossW
                 state.update { s ->
                     val r = d.latest
                     if (s.direct || r == null) s.copy(alerts = d.activeAlerts, model = d.model, error = null)
@@ -141,10 +143,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(reading = next.copy(gridW = estimateGrid(next)), receivedAtMs = System.currentTimeMillis(), direct = true)
     }
 
+    /** Same rule as the server: line mode carries load + uncovered charging; the inverter's own use whenever the grid is connected. */
     private fun estimateGrid(r: Reading): Double {
-        if (r.mode != "L") return 0.0
+        val gridPresent = r.gridConnected && (r.gridV ?: 0.0) > 100
+        val own = if (gridPresent) lossW.toDouble() else 0.0
+        if (r.mode != "L") return own
         val charge = (r.battV ?: 0.0) * (r.battChgA ?: 0.0)
-        return (r.loadW ?: 0.0) + maxOf(0.0, charge - (r.pvW ?: 0.0))
+        return (r.loadW ?: 0.0) + maxOf(0.0, charge - (r.pvW ?: 0.0)) + own
     }
 }
 
