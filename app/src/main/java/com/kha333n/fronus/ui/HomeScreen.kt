@@ -145,7 +145,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Same rule as the server: line mode carries load + uncovered charging; the inverter's own use whenever the grid is connected. */
     private fun estimateGrid(r: Reading): Double {
-        val gridPresent = r.gridConnected && (r.gridV ?: 0.0) > 100
+        val gridPresent = (r.gridV ?: 0.0) > 100   // voltage at the inverter input, not the relay state
         val own = if (gridPresent) lossW.toDouble() else 0.0
         if (r.mode != "L") return own
         val charge = (r.battV ?: 0.0) * (r.battChgA ?: 0.0)
