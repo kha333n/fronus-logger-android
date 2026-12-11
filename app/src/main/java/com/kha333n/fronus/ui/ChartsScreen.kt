@@ -162,12 +162,6 @@ fun ChartsScreen(vm: ChartsViewModel = viewModel()) {
         }
 
         val t = s.stats?.totals
-        if ((t?.loadUnknownHours ?: 0.0) >= 0.1) {
-            Text(
-                "Load not measured for %.1f h: the inverter reads 0 W while it passes grid power straight through. Those hours are left out of home use.".format(t!!.loadUnknownHours),
-                color = C.muted, fontSize = 12.sp, lineHeight = 17.sp,
-            )
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Solar", kwh(t?.pvKwh), C.solar, Modifier.weight(1f))
             StatCard("Home use", kwh(t?.loadKwh), C.load, Modifier.weight(1f))
