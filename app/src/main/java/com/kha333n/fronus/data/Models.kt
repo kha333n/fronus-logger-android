@@ -219,8 +219,10 @@ data class SettingsResponse(
     @SerialName("grid_lost_alert_soc") val gridLostAlertSoc: Int? = null,
     @SerialName("inverter_loss_w") val inverterLossW: Int = 100,
     @SerialName("tariff_history") val tariffHistory: List<TariffEntry> = emptyList(),
-    /** Every inverter setting the app may show and change, in display order. Parsed leniently by [settingOptions]. */
+    /** The inverter settings the app may change, in display order. Parsed leniently by [settingOptions]. */
     @Serializable(with = JsonObjectOrNull::class) val options: JsonObject? = null,
+    /** Labels and units for every inverter setting the app shows read-only (Details). */
+    @Serializable(with = JsonObjectOrNull::class) val display: JsonObject? = null,
 ) {
     /** desired first (a change may still be on its way), then what the logger reported. */
     fun value(key: String): JsonElement? = desired?.get(key)?.takeIf { it != JsonNull } ?: reported?.get(key)?.takeIf { it != JsonNull }
@@ -241,7 +243,12 @@ data class SettingOption(
 }
 
 /** `options` in server order; an entry the app cannot read is skipped rather than failing the screen. */
-fun SettingsResponse.settingOptions(): List<SettingOption> = options.orEmpty().mapNotNull { (key, raw) ->
+fun SettingsResponse.settingOptions(): List<SettingOption> = parseOptions(options)
+
+/** `display` (every setting shown read-only), falling back to `options` for an older server. */
+fun SettingsResponse.displayOptions(): List<SettingOption> = parseOptions(display).ifEmpty { settingOptions() }
+
+private fun parseOptions(json: JsonObject?): List<SettingOption> = json.orEmpty().mapNotNull { (key, raw) ->
     runCatching {
         val o = raw.jsonObject
         fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull

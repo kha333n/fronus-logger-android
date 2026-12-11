@@ -299,16 +299,20 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
             RelayCard(e, live.reading?.soc, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
             MoreCard(s, vm, onPickDate = { pickDate = true }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
-            SectionTitle("Inverter settings", Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp))
-            Text(
-                if (s.options.isEmpty() && s.saved != null) "The server has not sent the inverter's settings yet."
-                else "Written to the inverter's memory. Saving asks you twice.",
-                fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
-            )
-            InverterGroups(
-                s.options, e.inverter, s.saved?.inverter.orEmpty(), vm::setInverter, { listFor = it },
-                Modifier.padding(horizontal = 16.dp),
-            )
+            // Other inverter settings are set on the inverter itself; this section only
+            // appears if the server ever offers more than the two priorities.
+            val others = s.options.filter { it.key !in PRIORITY_KEYS }
+            if (others.isNotEmpty()) {
+                SectionTitle("Inverter settings", Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp))
+                Text(
+                    "Written to the inverter's memory. Saving asks you twice.",
+                    fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 10.dp),
+                )
+                InverterGroups(
+                    others, e.inverter, s.saved?.inverter.orEmpty(), vm::setInverter, { listFor = it },
+                    Modifier.padding(horizontal = 16.dp),
+                )
+            }
 
             Panel(Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

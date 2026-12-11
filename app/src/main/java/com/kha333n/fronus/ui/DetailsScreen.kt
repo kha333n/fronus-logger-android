@@ -32,7 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kha333n.fronus.FronusApp
 import com.kha333n.fronus.data.SettingOption
 import com.kha333n.fronus.data.canonical
-import com.kha333n.fronus.data.settingOptions
+import com.kha333n.fronus.data.displayOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class DetailsViewModel(app: Application) : AndroidViewModel(app) {
@@ -44,7 +44,7 @@ class DetailsViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun loadOptions() {
         if (options.value.isNotEmpty()) return
-        runCatching { c.api.settings(c.deviceName()).settingOptions() }
+        runCatching { c.api.settings(c.deviceName()).displayOptions() }
             .onSuccess { list -> options.value = list.associateBy { it.key } }
     }
 }
