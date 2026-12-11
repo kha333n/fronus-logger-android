@@ -73,9 +73,21 @@ class ChartsViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as FronusApp).container
     val state = MutableStateFlow(ChartsState())
 
-    fun load() = viewModelScope.launch {
+    /** True when the shown day/month/year contains today, so it is still filling in. */
+    fun showsNow(): Boolean {
         val s = state.value
-        state.update { it.copy(loading = true, error = null) }
+        val today = LocalDate.now(ZONE)
+        return when (s.range) {
+            "Day" -> s.date == today
+            "Month" -> s.date.withDayOfMonth(1) == today.withDayOfMonth(1)
+            "Year" -> s.date.year == today.year
+            else -> true
+        }
+    }
+
+    fun load(quiet: Boolean = false) = viewModelScope.launch {
+        val s = state.value
+        if (!quiet) state.update { it.copy(loading = true, error = null) }
         runCatching { c.api.stats(c.deviceName(), s.range.lowercase(), s.date.toString()) }
             .onSuccess { st -> state.update { it.copy(stats = st, loading = false) } }
             .onFailure { e -> state.update { it.copy(loading = false, error = e.message) } }
@@ -105,7 +117,13 @@ private fun JsonObject.t(): Long = this["t"]?.jsonPrimitive?.longOrNull ?: 0
 
 @Composable
 fun ChartsScreen(vm: ChartsViewModel = viewModel()) {
-    LaunchedEffect(Unit) { vm.load() }
+    LaunchedEffect(Unit) {
+        vm.load()
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            if (vm.showsNow()) vm.load(quiet = true)
+        }
+    }
     val s by vm.state.collectAsStateWithLifecycle()
     val today = LocalDate.now(ZONE)
     val title = when (s.range) {
@@ -144,6 +162,12 @@ fun ChartsScreen(vm: ChartsViewModel = viewModel()) {
         }
 
         val t = s.stats?.totals
+        if ((t?.loadUnknownHours ?: 0.0) >= 0.1) {
+            Text(
+                "Load not measured for %.1f h: the inverter reads 0 W while it passes grid power straight through. Those hours are left out of home use.".format(t!!.loadUnknownHours),
+                color = C.muted, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatCard("Solar", kwh(t?.pvKwh), C.solar, Modifier.weight(1f))
             StatCard("Home use", kwh(t?.loadKwh), C.load, Modifier.weight(1f))
@@ -204,19 +228,32 @@ private fun DayChart(series: List<JsonObject>) {
         listOf(0.25f, 0.5f, 0.75f).forEach { drawLine(C.line, Offset(0f, h * it), Offset(size.width, h * it), 1f) }
         drawLine(C.edge, Offset(0f, h), Offset(size.width, h), 1f)
 
+        // A missing value, or more than 10 minutes without data, breaks the line: a gap means "no data".
         fun curve(key: String, y: (Double) -> Float): Path = Path().apply {
-            var started = false
+            var lastT: Long? = null
             series.forEach { p ->
-                val v = p.num(key) ?: return@forEach
-                if (!started) { moveTo(x(p.t()), y(v)); started = true } else lineTo(x(p.t()), y(v))
+                val v = p.num(key)
+                if (v == null) { lastT = null; return@forEach }
+                val t = p.t()
+                if (lastT == null || t - lastT!! > 600) moveTo(x(t), y(v)) else lineTo(x(t), y(v))
+                lastT = t
             }
         }
         val pv = curve("pv_w", ::yW)
         val fill = Path().apply {
-            addPath(pv)
-            lineTo(x(series.last().t()), h)
-            lineTo(x(series.first().t()), h)
-            close()
+            var runStart: Float? = null
+            var lastT: Long? = null
+            var lastX = 0f
+            series.forEach { p ->
+                val v = p.num("pv_w")
+                val t = p.t()
+                val gap = v == null || (lastT != null && t - lastT!! > 600)
+                if (gap && runStart != null) { lineTo(lastX, h); lineTo(runStart!!, h); close(); runStart = null }
+                if (v == null) { lastT = null; return@forEach }
+                if (runStart == null) { moveTo(x(t), h); lineTo(x(t), yW(v)); runStart = x(t) } else lineTo(x(t), yW(v))
+                lastX = x(t); lastT = t
+            }
+            if (runStart != null) { lineTo(lastX, h); lineTo(runStart!!, h); close() }
         }
         drawPath(fill, C.solar.copy(alpha = 0.18f))
         drawPath(pv, C.solar, style = Stroke(2.5.dp.toPx()))

@@ -80,6 +80,7 @@ data class Totals(
     @SerialName("self_powered_pct") val selfPoweredPct: Double? = null,
     val savings: Double? = null,
     val currency: String = "PKR",
+    @SerialName("load_unknown_hours") val loadUnknownHours: Double = 0.0,
 )
 
 @Serializable
