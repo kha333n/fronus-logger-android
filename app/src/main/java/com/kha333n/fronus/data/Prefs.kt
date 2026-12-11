@@ -20,13 +20,13 @@ class Prefs(private val context: Context) {
         val server = stringPreferencesKey("server")
         val token = stringPreferencesKey("token")
         val notify = booleanPreferencesKey("notify")
-        val showInfo = booleanPreferencesKey("show_info")
         val seen = stringSetPreferencesKey("seen_alerts")
+        val pushToken = stringPreferencesKey("push_token")          // FCM token the server has
+        val pushed = stringSetPreferencesKey("pushed_alerts")       // "code|epoch ms" of alerts that came by push
     }
 
     val session: Flow<Session> = context.store.data.map { Session(it[K.server] ?: "", it[K.token]) }
     val notify: Flow<Boolean> = context.store.data.map { it[K.notify] ?: true }
-    val showInfo: Flow<Boolean> = context.store.data.map { it[K.showInfo] ?: false }
 
     suspend fun current(): Session = session.first()
 
@@ -39,11 +39,25 @@ class Prefs(private val context: Context) {
 
     suspend fun setNotify(on: Boolean) = context.store.edit { it[K.notify] = on }
 
-    suspend fun setShowInfo(on: Boolean) = context.store.edit { it[K.showInfo] = on }
-
     suspend fun seenAlerts(): Set<String> = context.store.data.first()[K.seen] ?: emptySet()
 
     suspend fun markSeen(ids: Collection<String>) = context.store.edit {
         it[K.seen] = ((it[K.seen] ?: emptySet()) + ids).toList().takeLast(300).toSet()
     }
+
+    suspend fun pushToken(): String? = context.store.data.first()[K.pushToken]
+
+    suspend fun setPushToken(token: String?) = context.store.edit {
+        if (token == null) it.remove(K.pushToken) else it[K.pushToken] = token
+    }
+
+    /** Remembers that an alert with this code arrived by push, so the 15-minute check does not repeat it. */
+    suspend fun markPushed(code: String, atMs: Long) = context.store.edit {
+        it[K.pushed] = ((it[K.pushed] ?: emptySet()) + "$code|$atMs").toList().takeLast(100).toSet()
+    }
+
+    /** Last time (epoch ms) an alert with this code arrived by push, or null. */
+    suspend fun lastPushed(code: String): Long? = (context.store.data.first()[K.pushed] ?: emptySet())
+        .mapNotNull { e -> e.split('|').takeIf { it.size == 2 && it[0] == code }?.get(1)?.toLongOrNull() }
+        .maxOrNull()
 }

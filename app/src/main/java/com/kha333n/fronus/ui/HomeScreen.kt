@@ -1,13 +1,12 @@
 package com.kha333n.fronus.ui
 
 import android.app.Application
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,295 +22,346 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kha333n.fronus.FronusApp
 import com.kha333n.fronus.data.Alert
-import com.kha333n.fronus.data.LocalInfo
-import com.kha333n.fronus.data.LiveUpdate
 import com.kha333n.fronus.data.Reading
+import com.kha333n.fronus.data.SettingsResponse
 import com.kha333n.fronus.data.Totals
+import com.kha333n.fronus.data.canonical
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.ZoneId
+import kotlin.math.roundToInt
 
-data class HomeState(
-    val reading: Reading? = null,
-    val receivedAtMs: Long = 0,       // when `reading` was taken (phone clock)
-    val direct: Boolean = false,      // reading straight from the logger on home Wi-Fi
-    val today: Totals? = null,
-    val alerts: List<Alert> = emptyList(),
-    val model: String? = null,
-    val error: String? = null,
+data class HomeExtras(
+    val settings: SettingsResponse? = null,   // relay limits and the grid-loss alert %, for the battery card
+    val todayFallback: Totals? = null,        // today's totals from /stats when the server has no today_totals yet
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as FronusApp).container
-    val state = MutableStateFlow(HomeState())
+    val live = c.live.state
+    val extras = MutableStateFlow(HomeExtras())
 
-    @Volatile private var local: LocalInfo? = null
-    @Volatile private var lossW: Int = 100
-
-    /** Runs while Home is on screen. */
+    /** Runs while Home is on screen; the live data itself comes from the shared feed. */
     suspend fun run() = coroutineScope {
         launch {
             while (true) {
-                refreshBackend()
-                delay(if (state.value.direct) 30_000 else 10_000)
+                runCatching { c.api.settings(c.deviceName()) }.onSuccess { s -> extras.update { it.copy(settings = s) } }
+                delay(60_000)
             }
         }
         launch {
             while (true) {
-                val info = local
-                if (info != null && c.local.reachable(info)) {
-                    runCatching { c.local.events(info).collect { apply(it) } }
-                    state.update { it.copy(direct = false) }
+                if (live.value.device?.todayTotals == null) {
+                    runCatching { c.api.stats(c.deviceName(), "day", LocalDate.now(ZONE).toString()).totals }
+                        .onSuccess { t -> extras.update { it.copy(todayFallback = t) } }
                 }
-                delay(30_000)
-            }
-        }
-        launch {
-            while (true) {
-                runCatching {
-                    val today = LocalDate.now(ZoneId.of("Asia/Karachi")).toString()
-                    c.api.stats(c.deviceName(), "day", today).totals
-                }.onSuccess { t -> state.update { it.copy(today = t) } }
                 delay(60_000)
             }
         }
     }
-
-    private suspend fun refreshBackend() {
-        runCatching { c.api.device(c.deviceName()) }
-            .onSuccess { d ->
-                local = d.local
-                lossW = d.inverterLossW
-                state.update { s ->
-                    val r = d.latest
-                    if (s.direct || r == null) s.copy(alerts = d.activeAlerts, model = d.model, error = null)
-                    else s.copy(
-                        reading = r, receivedAtMs = System.currentTimeMillis() - (d.ageSeconds ?: 0) * 1000,
-                        alerts = d.activeAlerts, model = d.model, error = null,
-                    )
-                }
-            }
-            .onFailure { e -> state.update { it.copy(error = e.message) } }
-    }
-
-    /** One value from the logger's own event stream. */
-    private fun apply(u: LiveUpdate) = state.update { s ->
-        val r = s.reading ?: Reading()
-        val n = u.number
-        val next = when (u.id) {
-            "sensor/PV power" -> r.copy(pvW = n)
-            "sensor/PV voltage" -> r.copy(pvV = n)
-            "sensor/Load power" -> r.copy(loadW = n)
-            "sensor/Battery" -> r.copy(soc = n)
-            "sensor/Battery voltage" -> r.copy(battV = n)
-            "sensor/Battery charging current" -> r.copy(battChgA = n)
-            "sensor/Battery discharge current" -> r.copy(battDisA = n)
-            "sensor/Grid voltage" -> r.copy(gridV = n)
-            "sensor/Heatsink temperature" -> r.copy(tempC = n)
-            "text_sensor/Mode" -> r.copy(mode = u.text ?: r.mode)
-            "binary_sensor/Grid relay: grid connected" -> r.copy(gridConnected = u.flag ?: r.gridConnected)
-            else -> return@update s
-        }
-        s.copy(reading = next.copy(gridW = estimateGrid(next)), receivedAtMs = System.currentTimeMillis(), direct = true)
-    }
-
-    /** Same rule as the server: line mode carries load + uncovered charging; the inverter's own use whenever the grid is connected. */
-    private fun estimateGrid(r: Reading): Double {
-        val gridPresent = (r.gridV ?: 0.0) > 100   // voltage at the inverter input, not the relay state
-        val own = if (gridPresent) lossW.toDouble() else 0.0
-        if (r.mode != "L") return own
-        val charge = (r.battV ?: 0.0) * (r.battChgA ?: 0.0)
-        return (r.loadW ?: 0.0) + maxOf(0.0, charge - (r.pvW ?: 0.0)) + own
-    }
 }
 
 @Composable
-fun HomeScreen(onOpenCharts: () -> Unit, vm: HomeViewModel = viewModel()) {
+fun HomeScreen(onOpenDetails: () -> Unit, onOpenAlerts: () -> Unit, vm: HomeViewModel = viewModel()) {
     LaunchedEffect(Unit) { vm.run() }
-    val s by vm.state.collectAsStateWithLifecycle()
+    val s by vm.live.collectAsStateWithLifecycle()
+    val extras by vm.extras.collectAsStateWithLifecycle()
     val r = s.reading
     val now by tickingNow()
     val ageSec = if (s.receivedAtMs == 0L) null else ((now - s.receivedAtMs) / 1000).coerceAtLeast(0)
+    val alerts = s.device?.activeAlerts.orEmpty()
+    val activeAlert = alerts.firstOrNull { it.isAlert }
+    val gridLostSince = (alerts.firstOrNull { it.code == "line_fail" } ?: alerts.firstOrNull { it.code == "grid_lost_low_battery" })?.startedAt
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(s.model ?: "Fronus inverter", color = C.muted, fontSize = 13.sp)
-                ScreenTitle("Live")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    headline(r), fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.W500, letterSpacing = (-0.03).em,
+                )
+                Text(
+                    shortDate(LocalDate.now(ZONE)) + " · " + (ageSec?.let { "updated ${ageText(it)}" } ?: "waiting for data"),
+                    fontSize = 13.sp, color = C.muted,
+                )
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(top = 4.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val fresh = ageSec != null && ageSec < 60
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (fresh) Color(0xFF0F2A24) else C.card)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (fresh) C.good else C.faint))
+                StatusPill(
+                    text = when {
+                        ageSec == null -> "Waiting"
+                        fresh -> "Live"
+                        else -> "Delayed"
+                    },
+                    dot = if (fresh) C.battery else C.muted, blink = fresh,
+                    icon = if (s.direct) Icons.wifi else Icons.cloud,
+                    iconDescription = if (s.direct) "Direct on home Wi-Fi" else "Via server",
+                )
+                Text(if (s.direct) "Direct on home Wi-Fi" else "Via server", fontSize = 11.sp, color = C.muted)
+            }
+        }
+
+        if (s.error != null) ErrorLine("Can't reach the server: ${s.error}", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+
+        FlowHero(r, gridLostSince, alertActive = activeAlert != null, onClick = onOpenDetails, modifier = Modifier.padding(top = 4.dp))
+
+        activeAlert?.let { AlertBanner(it, onOpenAlerts) }
+        BatteryCard(r, extras.settings)
+        TodayCard(s.device?.todayTotals ?: extras.todayFallback)
+
+        Panel(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).clip(CardShape).clickable(onClick = onOpenDetails)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("All readings", fontSize = 15.sp, fontWeight = FontWeight.W500)
+                    Text("Grid, output, battery, solar, inverter and logger", fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(top = 2.dp))
+                }
+                Icon(Icons.right, null, tint = C.muted, modifier = Modifier.size(18.dp))
+            }
+        }
+        BottomClearance()
+    }
+}
+
+/** The status headline, from what the inverter is doing now. */
+private fun headline(r: Reading?): String {
+    if (r == null) return "Waiting for\nthe inverter"
+    val pv = r.pvW ?: 0.0
+    val load = r.loadW ?: 0.0
+    return when {
+        r.mode == "F" || r.fault == true -> "Inverter\nfault"
+        // The inverter's "AC charging" flag stays set while the charger is merely allowed,
+        // so only the measured charge power decides.
+        r.mode == "L" && r.chargeW > pv + 50 -> "Charging from\ngrid"
+        r.mode == "L" -> "Running on\ngrid"
+        pv > FLOW_MIN_W && pv + FLOW_MIN_W >= load -> "Sun is running\nthe house"
+        pv > FLOW_MIN_W -> "Sun and battery\nrun the house"
+        load > 0 || r.dischargeW > FLOW_MIN_W -> "Running on\nbattery"
+        r.mode == "S" -> "Inverter on\nstandby"
+        else -> "All quiet"
+    }
+}
+
+@Composable
+private fun AlertBanner(a: Alert, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(shape)
+            .background(C.alert.copy(alpha = 0.1f)).hairline(shape, C.alert.copy(alpha = 0.35f))
+            .clickable(onClickLabel = "Open alerts", onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BlinkDot(C.alert, blink = true)
+        Column(Modifier.weight(1f)) {
+            Text(a.title, fontSize = 15.sp, fontWeight = FontWeight.W500)
+            Text(a.detailText ?: "Active since ${hhmm(a.startedAt)}", fontSize = 12.sp, color = C.alert, modifier = Modifier.padding(top = 2.dp))
+        }
+        Icon(Icons.right, null, tint = C.alert, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun BatteryCard(r: Reading?, settings: SettingsResponse?) {
+    val soc = r?.soc
+    val alertSoc = settings?.gridLostAlertSoc ?: 30
+    val relayMode = settings?.value("grid_mode")?.let { canonical(it) }
+    val onSoc = settings?.value("grid_on_soc")?.let { canonical(it).toDoubleOrNull()?.roundToInt() }
+    val offSoc = settings?.value("grid_off_soc")?.let { canonical(it).toDoubleOrNull()?.roundToInt() }
+    val auto = relayMode == "auto" && onSoc != null && offSoc != null
+    val low = soc != null && soc <= alertSoc
+    val charge = r?.chargeW ?: 0.0
+    val discharge = r?.dischargeW ?: 0.0
+
+    Panel(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Battery", fontSize = 13.sp, color = C.muted)
+                NumberUnit(
+                    whole(soc), "%", Modifier.padding(top = 4.dp), size = 34.sp, unitSize = 20.sp, weight = FontWeight.W300,
+                    unitWeight = FontWeight.W300,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                val first = buildAnnotatedString {
+                    when {
+                        charge > FLOW_MIN_W -> {
+                            val pv = r?.pvW ?: 0.0
+                            val from = when {
+                                r?.mode == "L" && charge > pv + 50 && pv > FLOW_MIN_W -> " from sun and grid"
+                                r?.mode == "L" && charge > pv + 50 -> " from grid"
+                                else -> " from solar"
+                            }
+                            withStyle(SpanStyle(color = C.battery)) { append("+" + watts(charge)) }
+                            append(from)
+                        }
+                        discharge > FLOW_MIN_W -> {
+                            withStyle(SpanStyle(color = C.text)) { append(watts(discharge)) }
+                            append(" to the house")
+                        }
+                        r == null -> append("–")
+                        else -> append("Idle")
+                    }
+                }
+                Text(first, fontSize = 13.sp, lineHeight = 19.sp, color = C.muted, style = Num)
+                val amps = if (charge >= discharge) r?.battChgA else r?.battDisA
+                Text("${one(r?.battV, " V")} · ${one(amps, " A")}", fontSize = 13.sp, lineHeight = 19.sp, color = C.muted, style = Num)
+            }
+        }
+
+        SocCells(soc, low, Modifier.padding(top = 14.dp))
+
+        // Markers under the cells: the relay's on/off levels, and the alert level once the battery is below it.
+        val markers = buildList {
+            if (auto) {
+                add(Triple(onSoc, "$onSoc", C.grid))
+                add(Triple(offSoc, "$offSoc", C.grid))
+            }
+            if (low) {
+                removeAll { it.first == alertSoc }
+                add(Triple(alertSoc, "$alertSoc alert", C.alert))
+            }
+        }
+        if (markers.isNotEmpty()) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp).padding(top = 4.dp)) {
+                markers.forEach { (pct, label, color) ->
+                    val x = maxWidth * (pct / 100f)
+                    val flip = pct > 80
+                    Box(Modifier.offset(x = x).width(1.dp).height(14.dp).background(color))
                     Text(
-                        if (ageSec == null) "Waiting" else "Live · ${ageText(ageSec)}",
-                        color = if (fresh) Color(0xFFBFE9D6) else C.muted, fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 6.dp),
+                        label, fontSize = 11.sp, lineHeight = 14.sp, color = if (color == C.alert) C.alert else C.muted, style = Num,
+                        modifier = if (flip) Modifier.align(Alignment.TopEnd).padding(end = maxWidth - x + 3.dp) else Modifier.offset(x = x + 4.dp),
                     )
                 }
-                Text(if (s.direct) "Direct on home Wi-Fi" else "Via server", color = C.muted, fontSize = 11.sp)
             }
         }
 
-        ErrorLine(s.error?.let { "Can't reach the server: $it" })
-        s.alerts.firstOrNull { it.severity != "info" }?.let { a ->
-            Card(color = C.warnBg) {
-                Text(a.title, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text("Active alert", color = Color(0xFFD9C29A), fontSize = 12.sp)
-            }
+        val caption = when {
+            low && auto -> "Below your $alertSoc% alert. Relay reconnects at $onSoc%."
+            low -> "Below your $alertSoc% alert."
+            auto -> "Grid relay connects at $onSoc% and disconnects at $offSoc%"
+            relayMode == "on" -> "Grid relay keeps the grid connected"
+            relayMode == "off" -> "Grid relay keeps the grid disconnected"
+            else -> null
         }
-
-        EnergyFlow(r)
-
-        Card {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Mode", color = C.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text(
-                    "${modeName(r?.mode)} · ${r?.tempC?.let { "%.0f °C".format(it) } ?: "–"}",
-                    color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Today", color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("See charts", color = C.muted, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onOpenCharts).padding(8.dp))
-        }
-        val t = s.today
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("Generated", kwh(t?.pvKwh), C.solar, Modifier.weight(1f))
-            StatCard("Used", kwh(t?.loadKwh), C.load, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("From grid (est.)", kwh(t?.gridKwh), C.text, Modifier.weight(1f))
-            StatCard("Saved today", money(t?.savings, t?.currency ?: "PKR"), C.good, Modifier.weight(1f), bg = C.goodBg, labelColor = Color(0xFFA7DCC4))
-        }
-        Box(Modifier.height(12.dp))
+        if (caption != null) Text(caption, fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(top = if (markers.isEmpty()) 10.dp else 2.dp))
     }
 }
 
+/** 20 cells of 5 %; coral at or below the grid-loss alert level. The top filled cell breathes. */
 @Composable
-private fun EnergyFlow(r: Reading?) {
-    val pv = r?.pvW ?: 0.0
-    val load = r?.loadW ?: 0.0
-    val charge = (r?.battV ?: 0.0) * (r?.battChgA ?: 0.0)
-    val discharge = (r?.battV ?: 0.0) * (r?.battDisA ?: 0.0)
-    val grid = r?.gridW ?: 0.0
-    val phase by rememberInfiniteTransition(label = "flow").animateFloat(
-        0f, 24f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "dash",
+private fun SocCells(soc: Double?, low: Boolean, modifier: Modifier) {
+    val filled = soc?.let { (it / 5).roundToInt().coerceIn(0, 20) } ?: 0
+    val reduced = rememberReducedMotion()
+    val blink = if (reduced) null else rememberInfiniteTransition(label = "cell").animateFloat(
+        1f, 0.35f, infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a",
     )
-
-    BoxWithConstraints(Modifier.fillMaxWidth().height(320.dp)) {
-        val w = maxWidth
-        val cx = w / 2
-        Canvas(Modifier.fillMaxSize()) {
-            val c = Offset(size.width / 2, size.height / 2)
-            fun flow(from: Offset, to: Offset, color: Color, active: Boolean) {
-                drawLine(
-                    if (active) color else Color(0xFF26334D), from, to, strokeWidth = 3.dp.toPx(),
-                    pathEffect = if (active) PathEffect.dashPathEffect(floatArrayOf(10f, 14f), -phase * 2) else
-                        PathEffect.dashPathEffect(floatArrayOf(4f, 14f)),
-                )
-            }
-            val r0 = 34.dp.toPx()
-            flow(Offset(c.x, 70.dp.toPx()), Offset(c.x, c.y - r0), C.solar, pv > 5)
-            if (discharge > charge) flow(Offset(70.dp.toPx(), c.y), Offset(c.x - r0, c.y), C.battery, discharge > 5)
-            else flow(Offset(c.x - r0, c.y), Offset(70.dp.toPx(), c.y), C.battery, charge > 5)
-            flow(Offset(c.x + r0, c.y), Offset(size.width - 70.dp.toPx(), c.y), C.load, load > 5)
-            flow(Offset(c.x, size.height - 70.dp.toPx()), Offset(c.x, c.y + r0), C.grid, grid > 5)
-            drawCircle(C.card, r0, c)
-            drawCircle(C.edge, r0, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+    val on = if (low) C.alert else C.battery
+    Row(modifier.fillMaxWidth().height(22.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(20) { i ->
+            val isOn = i < filled
+            val top = isOn && i == filled - 1
+            Box(
+                Modifier.weight(1f).fillMaxSize()
+                    .graphicsLayer { alpha = if (top) blink?.value ?: 1f else 1f }
+                    .clip(RoundedCornerShape(4.dp)).background(if (isOn) on else C.track),
+            )
         }
-        Icon(Icons.inverter, null, tint = C.muted, modifier = Modifier.offset(cx - 13.dp, 147.dp).size(26.dp))
-
-        Node(Icons.sun, C.solar, Color(0xFF2B2110), Modifier.offset(cx - 26.dp, 8.dp))
-        Text(
-            watts(pv), color = C.solar, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.offset(cx + 36.dp, 12.dp),
-        )
-        Text("Solar" + (r?.pvV?.let { " · %.0f V".format(it) } ?: ""), color = C.muted, fontSize = 12.sp, modifier = Modifier.offset(cx + 36.dp, 42.dp))
-
-        SideNode(
-            Icons.battery, C.battery, Color(0xFF0F2A28), Modifier.offset(0.dp, 104.dp),
-            r?.soc?.let { "%.0f%%".format(it) } ?: "–",
-            when {
-                charge > 5 -> "+${watts(charge)} charging"
-                discharge > 5 -> "−${watts(discharge)} using"
-                else -> "Idle"
-            },
-        )
-        SideNode(Icons.home, C.load, Color(0xFF1E1A33), Modifier.offset(w - 96.dp, 104.dp), watts(load), "Home use")
-
-        Node(Icons.pylon, C.grid, Color(0xFF121A2A), Modifier.offset(cx - 26.dp, 244.dp))
-        Text(
-            "Grid ${watts(grid)} (est.)" + if (r?.gridConnected == false) " · relay off" else "",
-            color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.offset(0.dp, 300.dp).width(w),
-        )
     }
 }
 
 @Composable
-private fun Node(icon: ImageVector, tint: Color, bg: Color, modifier: Modifier) {
-    Box(modifier.size(52.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
+private fun TodayCard(t: Totals?) {
+    Panel(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            NumberUnit(
+                kwhNum(t?.loadKwh), " kWh used today", Modifier.weight(1f), size = 26.sp, unitSize = 14.sp, weight = FontWeight.W300,
+            )
+            val saved = t?.savedOrOld
+            val wasted = t?.wasted
+            Column(horizontalAlignment = Alignment.End) {
+                if (saved == null && wasted == null) {
+                    Text(if (t == null) "" else "Set a price in Control", fontSize = 13.sp, color = C.muted)
+                } else {
+                    Text("Saved ${money(saved, t.currency)}", fontSize = 13.sp, lineHeight = 18.sp, color = C.battery, style = Num)
+                    Text("Wasted ${money(wasted, t.currency)}", fontSize = 13.sp, lineHeight = 18.sp, color = C.alert, style = Num)
+                }
+            }
+        }
+        val sun = t?.houseSunKwh
+        val batt = t?.houseBattKwh
+        val grid = t?.houseGridKwh
+        SplitBar(listOf(sun to C.sun, batt to C.battery, grid to C.grid), Modifier.padding(top = 12.dp).height(12.dp), radius = 6, gap = 3)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(sun to "from sun", batt to "from battery", grid to "from grid").forEach { (v, label) ->
+                Column(Modifier.weight(1f)) {
+                    Text(kwhNum(v), fontSize = 17.sp, fontWeight = FontWeight.W500, style = Num)
+                    Text(label, fontSize = 12.sp, color = C.muted)
+                }
+            }
+        }
     }
 }
 
+/**
+ * A horizontal bar split into coloured parts by value; outer ends rounder than the joins.
+ * Empty (a muted track) when no part has a value.
+ */
 @Composable
-private fun SideNode(icon: ImageVector, tint: Color, bg: Color, modifier: Modifier, value: String, sub: String) {
-    Column(modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Node(icon, tint, bg, Modifier)
-        Text(value, color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text(sub, color = tint, fontSize = 11.sp, textAlign = TextAlign.Center)
+fun SplitBar(parts: List<Pair<Double?, Color>>, modifier: Modifier, radius: Int, gap: Int, alphas: List<Float>? = null) {
+    val shown = parts.mapIndexedNotNull { i, (v, c) -> if (v != null && v > 0) Triple(v, c, alphas?.get(i) ?: 1f) else null }
+    if (shown.isEmpty()) {
+        Box(modifier.fillMaxWidth().clip(RoundedCornerShape(radius.dp)).background(C.track))
+        return
+    }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
+        shown.forEachIndexed { i, (v, c, a) ->
+            val r = radius.dp
+            val s = 2.dp
+            val shape = RoundedCornerShape(
+                topStart = if (i == 0) r else s, bottomStart = if (i == 0) r else s,
+                topEnd = if (i == shown.lastIndex) r else s, bottomEnd = if (i == shown.lastIndex) r else s,
+            )
+            Box(Modifier.weight(v.toFloat()).fillMaxSize().clip(shape).background(c.copy(alpha = c.alpha * a)))
+        }
     }
 }
 
-private fun ageText(sec: Long): String = when {
-    sec < 60 -> "$sec s ago"
-    sec < 3600 -> "${sec / 60} min ago"
-    else -> "${sec / 3600} h ago"
-}
-
-/** Current time, updated every second, for the "x s ago" badge. */
+/** Current time, updated every second, for "updated N s ago". */
 @Composable
-private fun tickingNow(): androidx.compose.runtime.State<Long> {
-    val state = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+fun tickingNow(): State<Long> {
+    val state = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             state.longValue = System.currentTimeMillis()
@@ -320,4 +370,3 @@ private fun tickingNow(): androidx.compose.runtime.State<Long> {
     }
     return state
 }
-

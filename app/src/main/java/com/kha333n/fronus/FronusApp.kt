@@ -7,9 +7,15 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.kha333n.fronus.data.Api
+import com.kha333n.fronus.data.LiveFeed
 import com.kha333n.fronus.data.LocalLink
 import com.kha333n.fronus.data.Prefs
+import com.kha333n.fronus.push.Push
 import com.kha333n.fronus.work.AlertWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
@@ -24,11 +30,14 @@ class FronusApp : Application() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(ALERTS_CHANNEL, "Inverter alerts", NotificationManager.IMPORTANCE_HIGH),
         )
+        // The fallback when push is not set up or a push is missed.
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "alerts",
             ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES).build(),
         )
+        container.push.init()
+        container.scope.launch { container.push.sync() }
     }
 
     companion object {
@@ -38,9 +47,12 @@ class FronusApp : Application() {
 
 /** The app's shared pieces. */
 class Container(app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = Prefs(app)
     val api = Api(prefs)
     val local = LocalLink()
+    val live = LiveFeed(this, scope)
+    val push = Push(app, prefs, api)
 
     private val lock = Mutex()
     private var deviceName: String? = null
@@ -51,7 +63,23 @@ class Container(app: Application) {
             ?: throw java.io.IOException("No logger has sent data yet")
     }
 
-    fun forgetDevice() {
+    /** After a successful login. */
+    suspend fun signedIn(server: String, token: String) {
+        forgetDevice()
+        prefs.saveLogin(server, token)
+        push.sync()
+    }
+
+    /** Removes this phone's push token, revokes the login token and forgets the session. */
+    suspend fun signOut() {
+        push.unregister()
+        api.logout()
+        forgetDevice()
+        prefs.logout()
+    }
+
+    private fun forgetDevice() {
         deviceName = null
+        live.reset()
     }
 }

@@ -19,9 +19,12 @@ class ApiException(val code: Int, message: String) : IOException(message)
 /** Marker: use the saved login token. */
 private val USE_SAVED: String = String(charArrayOf('*'))
 
+/** How the app reads the backend's JSON: unknown keys ignored, nulls fall back to defaults. */
+val ApiJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+
 /** The backend's app API, over HTTPS. */
 class Api(private val prefs: Prefs) {
-    val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+    private val json = ApiJson
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -58,6 +61,15 @@ class Api(private val prefs: Prefs) {
 
     suspend fun saveSettings(name: String, changes: JsonObject): SettingsResponse =
         json.decodeFromString(call("PUT", "devices/${enc(name)}/settings", changes))
+
+    /** Registers (or, with [register] false, removes) this phone's FCM token for push alerts. */
+    suspend fun pushToken(token: String, register: Boolean) {
+        val body = buildJsonObject {
+            put("token", token)
+            put("platform", "android")
+        }
+        call(if (register) "POST" else "DELETE", "push-token", body)
+    }
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
