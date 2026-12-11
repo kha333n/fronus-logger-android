@@ -91,10 +91,7 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { c.api.settings(c.deviceName()) }
                 .onSuccess { r ->
                     val v = values(r)
-                    state.update { s ->
-                        val untouched = s.saved == null || s.edit == s.saved
-                        s.copy(saved = v, edit = if (untouched) v else s.edit, pending = r.pending, error = null)
-                    }
+                    state.update { s -> s.copy(saved = v, edit = rebase(s.saved, s.edit, v), pending = r.pending, error = null) }
                 }
                 .onFailure { e -> state.update { it.copy(error = e.message) } }
             delay(if (state.value.pending) 10_000 else 60_000)
@@ -102,6 +99,24 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun edit(f: (ControlValues) -> ControlValues) = state.update { it.copy(edit = f(it.edit)) }
+
+    /**
+     * New values from the server while the user may be editing: keep only the
+     * fields the user changed, take every other field from the server. Otherwise
+     * a stale value would be sent back along with an unrelated change.
+     */
+    private fun rebase(oldSaved: ControlValues?, edit: ControlValues, fresh: ControlValues): ControlValues {
+        if (oldSaved == null) return fresh
+        fun <T> pick(mine: T, before: T, server: T) = if (mine != before) mine else server
+        return ControlValues(
+            gridMode = pick(edit.gridMode, oldSaved.gridMode, fresh.gridMode),
+            onSoc = pick(edit.onSoc, oldSaved.onSoc, fresh.onSoc),
+            offSoc = pick(edit.offSoc, oldSaved.offSoc, fresh.offSoc),
+            outputPriority = pick(edit.outputPriority, oldSaved.outputPriority, fresh.outputPriority),
+            chargerPriority = pick(edit.chargerPriority, oldSaved.chargerPriority, fresh.chargerPriority),
+            tariff = pick(edit.tariff, oldSaved.tariff, fresh.tariff),
+        )
+    }
 
     fun save() = viewModelScope.launch {
         val s = state.value
