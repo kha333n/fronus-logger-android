@@ -278,8 +278,12 @@ private fun HeroChips(r: Reading?, grid: GridState, day: Boolean, gridLostSince:
         }
 
         // House
-        val (ln, lu) = powerParts(load)
-        GlassChip(Icons.bulb, C.house, "Home", ln, " $lu", Modifier.align(Alignment.BottomStart))
+        if (r?.loadUnmeasured == true) {
+            GlassChip(Icons.bulb, C.house, "Home", "<150", " W", Modifier.align(Alignment.BottomStart))
+        } else {
+            val (ln, lu) = powerParts(load)
+            GlassChip(Icons.bulb, C.house, "Home", ln, " $lu", Modifier.align(Alignment.BottomStart))
+        }
 
         // Battery
         when {

@@ -94,7 +94,7 @@ fun DetailsScreen(onBack: () -> Unit, onOpenControl: () -> Unit, vm: DetailsView
         Section("Output") {
             InfoRow("Voltage", one(r?.outV, " V"))
             InfoRow("Frequency", one(r?.outHz, " Hz"))
-            InfoRow("Load", watts(r?.loadW))
+            InfoRow("Load", if (r?.loadUnmeasured == true) "under 150 W (too small to measure on grid)" else watts(r?.loadW))
             InfoRow("Apparent power", whole(r?.loadVa, " VA"))
             InfoRow("Load of rating", whole(r?.loadPct, "%"), divider = false)
         }

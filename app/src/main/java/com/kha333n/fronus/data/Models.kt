@@ -80,6 +80,12 @@ data class Reading(
     @SerialName("grid_w") val gridW: Double? = null,
 ) {
     val chargeW: Double get() = (battV ?: 0.0) * (battChgA ?: 0.0)
+
+    /**
+     * On grid (line mode) this inverter reports 0 W for any house load under ~150 W while its
+     * output is live, so 0 W there means "small, not measured", not "nothing".
+     */
+    val loadUnmeasured: Boolean get() = mode == "L" && (loadW ?: 1.0) <= 0.0 && (outV ?: 0.0) > 100
     val dischargeW: Double get() = (battV ?: 0.0) * (battDisA ?: 0.0)
 
     /** Voltage at the inverter's grid input decides whether the grid is there (not the relay state). */
