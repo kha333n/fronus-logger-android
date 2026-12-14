@@ -407,12 +407,16 @@ private fun RelayCard(e: ControlValues, soc: Double?, vm: ControlViewModel, modi
         if (e.gridMode == "auto") {
             RelayBar(soc, e.onSoc, e.offSoc, Modifier.padding(top = 18.dp))
             BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp).padding(top = 4.dp)) {
-                listOf(e.onSoc, e.offSoc).forEach { p ->
-                    Text(
-                        "$p", fontSize = 11.sp, color = C.muted, style = Num, textAlign = TextAlign.Center,
-                        modifier = Modifier.offset(x = maxWidth * (p / 100f) - 12.dp).width(24.dp),
-                    )
-                }
+                // Close together, the labels sit either side of their marks instead of on top of each other.
+                val close = e.offSoc - e.onSoc < 12
+                Text(
+                    "${e.onSoc}", fontSize = 11.sp, color = C.muted, style = Num, textAlign = if (close) TextAlign.End else TextAlign.Center,
+                    modifier = Modifier.offset(x = maxWidth * (e.onSoc / 100f) - if (close) 27.dp else 12.dp).width(24.dp),
+                )
+                Text(
+                    "${e.offSoc}", fontSize = 11.sp, color = C.muted, style = Num, textAlign = if (close) TextAlign.Start else TextAlign.Center,
+                    modifier = Modifier.offset(x = maxWidth * (e.offSoc / 100f) + if (close) 3.dp else (-12).dp).width(24.dp),
+                )
                 if (soc != null) Text("now ${pct(soc)}", fontSize = 11.sp, color = C.muted, style = Num, modifier = Modifier.align(Alignment.TopEnd))
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
