@@ -48,7 +48,9 @@ class LocalLink {
     }
 
     fun events(info: LocalInfo): Flow<LiveUpdate> = callbackFlow {
-        val call = client(info, 0).newCall(
+        // The logger sends a value about every second and a ping every ~8 s. 25 s of silence means
+        // the link is dead (e.g. the logger restarted), so give up and let the feed fall back.
+        val call = client(info, 25).newCall(
             Request.Builder().url(base(info) + "/events").header("Accept", "text/event-stream").build(),
         )
         launch(Dispatchers.IO) {

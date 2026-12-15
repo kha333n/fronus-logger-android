@@ -108,10 +108,10 @@ private val nightSceneDef = Scene(
 fun FlowHero(
     r: Reading?,
     gridLostSince: Long?,
-    alertActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     relayCutsGrid: Boolean = true,
+    gridAlert: Boolean = false,   // grid off with a low battery: the one grid state worth red
 ) {
     val reduced = rememberReducedMotion()
     val pv = r?.pvW ?: 0.0
@@ -166,11 +166,12 @@ fun FlowHero(
                 when (grid) {
                     GridState.Importing -> route(scene.grid, C.grid, true, t, r?.gridW ?: 0.0)
                     GridState.Lost -> {
-                        route(scene.grid, C.alert, false, t, 0.0, idleAlpha = 0.45f)
+                        val cutColor = if (gridAlert) C.alert else C.muted
+                        route(scene.grid, cutColor, false, t, 0.0, idleAlpha = if (gridAlert) 0.45f else 0.3f)
                         val x = scene.gridX
                         val stroke = 2f
-                        drawLine(C.alert, Offset(x.x - 5, x.y - 5), Offset(x.x + 5, x.y + 5), stroke, StrokeCap.Round)
-                        drawLine(C.alert, Offset(x.x + 5, x.y - 5), Offset(x.x - 5, x.y + 5), stroke, StrokeCap.Round)
+                        drawLine(cutColor, Offset(x.x - 5, x.y - 5), Offset(x.x + 5, x.y + 5), stroke, StrokeCap.Round)
+                        drawLine(cutColor, Offset(x.x + 5, x.y - 5), Offset(x.x - 5, x.y + 5), stroke, StrokeCap.Round)
                     }
                     GridState.RelayOff -> route(scene.grid, C.muted, false, t, 0.0, idleAlpha = 0.35f)
                     else -> route(scene.grid, C.grid, false, t, 0.0, idleAlpha = 0.35f)
@@ -188,7 +189,7 @@ fun FlowHero(
             }
         }
 
-        HeroChips(r, grid, day, gridLostSince, alertActive)
+        HeroChips(r, grid, day, gridLostSince, gridAlert)
     }
 }
 
@@ -222,7 +223,7 @@ private fun DrawScope.anchor(at: Offset, color: Color, halo: Boolean, pulse: Flo
 }
 
 @Composable
-private fun HeroChips(r: Reading?, grid: GridState, day: Boolean, gridLostSince: Long?, alertActive: Boolean) {
+private fun HeroChips(r: Reading?, grid: GridState, day: Boolean, gridLostSince: Long?, gridAlert: Boolean) {
     val pv = r?.pvW
     val load = r?.loadW
     val charge = r?.chargeW ?: 0.0
@@ -243,38 +244,39 @@ private fun HeroChips(r: Reading?, grid: GridState, day: Boolean, gridLostSince:
         }
 
         // Grid
-        val gridCoral = grid == GridState.Lost || alertActive
-        val gridTint = if (gridCoral) C.alert else C.grid
+        // A grid outage alone is fine (battery and sun carry the house): only the low-battery alert is red.
+        val gridTint = if (gridAlert) C.alert else C.grid
         val volts = r?.gridV?.takeIf { it >= 1 }?.let { " · ${whole(it)} V" } ?: ""
         when (grid) {
             GridState.Lost -> {
                 val since = gridLostSince
+                val tint = if (gridAlert) C.alert else C.muted
+                val border = if (gridAlert) C.alert.copy(alpha = 0.45f) else C.hairline2
+                val label = if (gridAlert) "Grid off · battery low" else "Grid off since"
                 if (since != null) {
                     val dur = (System.currentTimeMillis() / 1000 - since).coerceAtLeast(0)
                     GlassChip(
-                        Icons.pylon, C.alert, "Grid lost", hhmm(since), " · ${durationText(dur)}",
-                        Modifier.align(Alignment.TopEnd), end = true, labelColor = C.alert, border = C.alert.copy(alpha = 0.45f),
+                        Icons.pylon, tint, label, hhmm(since), " · ${durationText(dur)}",
+                        Modifier.align(Alignment.TopEnd), end = true, labelColor = tint, border = border,
                     )
                 } else {
                     GlassChip(
-                        Icons.pylon, C.alert, "Grid lost", "0", " W",
-                        Modifier.align(Alignment.TopEnd), end = true, labelColor = C.alert, border = C.alert.copy(alpha = 0.45f),
+                        Icons.pylon, tint, if (gridAlert) label else "Grid off", "0", " W",
+                        Modifier.align(Alignment.TopEnd), end = true, labelColor = tint, border = border,
                     )
                 }
             }
             GridState.Unknown -> GlassChip(Icons.pylon, gridTint, "Grid", "–", "", Modifier.align(Alignment.TopEnd), end = true)
             GridState.RelayOff -> GlassChip(
-                Icons.pylon, if (alertActive) C.alert else C.muted, "Grid · relay off", "0", " W",
+                Icons.pylon, C.muted, "Grid · relay off", "0", " W",
                 Modifier.align(Alignment.TopEnd), end = true,
-                border = if (alertActive) C.alert.copy(alpha = 0.45f) else C.hairline2,
             )
             else -> {
                 val (n, u) = powerParts(r?.gridW ?: 0.0)
                 GlassChip(
                     Icons.pylon, gridTint, "Grid$volts", n, if (grid == GridState.Importing) " $u" else " $u standby",
                     Modifier.align(Alignment.TopEnd), end = true,
-                    labelColor = if (alertActive) C.alert else C.muted,
-                    border = if (alertActive) C.alert.copy(alpha = 0.45f) else C.hairline2,
+                    labelColor = C.muted,
                 )
             }
         }

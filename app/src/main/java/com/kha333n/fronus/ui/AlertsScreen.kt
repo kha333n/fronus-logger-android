@@ -106,6 +106,7 @@ private fun endColor(a: Alert): Color = when {
 private fun endTitle(a: Alert): String = when (a.code) {
     "line_fail" -> "Grid back"
     "logger_offline" -> "Logger back online"
+    "grid_lost_low_battery" -> "Battery alert cleared"
     else -> "${a.title} ended"
 }
 
@@ -138,7 +139,8 @@ fun AlertsScreen(vm: AlertsViewModel = viewModel()) {
         "info" -> !isAlert
         else -> true
     }
-    val active = s.alerts.filter { it.active && shown(it.isAlert) }
+    // Only real alerts get the card on top; a grid outage on its own stays a quiet line in the list.
+    val active = s.alerts.filter { it.active && it.isAlert && shown(true) }
     val days = events(s.alerts).filter { shown(it.alert) }.groupBy { dateOf(it.ts) }
 
     LazyColumn(Modifier.fillMaxSize()) {

@@ -141,8 +141,9 @@ fun HomeScreen(onOpenDetails: () -> Unit, onOpenAlerts: () -> Unit, vm: HomeView
         if (s.error != null) ErrorLine("Can't reach the server: ${s.error}", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
 
         FlowHero(
-            r, gridLostSince, alertActive = activeAlert != null, onClick = onOpenDetails, modifier = Modifier.padding(top = 12.dp),
+            r, gridLostSince, onClick = onOpenDetails, modifier = Modifier.padding(top = 12.dp),
             relayCutsGrid = s.device?.relayCutsGrid ?: true,
+            gridAlert = alerts.any { it.code == "grid_lost_low_battery" },
         )
 
         activeAlert?.let { AlertBanner(it, onOpenAlerts) }

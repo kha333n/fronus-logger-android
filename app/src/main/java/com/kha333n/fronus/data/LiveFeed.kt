@@ -68,7 +68,9 @@ class LiveFeed(private val c: Container, scope: CoroutineScope) {
                 internal.update { s ->
                     val r = d.latest
                     val base = s.copy(device = d, logger = if (s.direct) merge(d.logger) else d.logger, error = null)
-                    if (s.direct || r == null) base
+                    // Direct values win while they keep coming; if they stall, the server's are newer.
+                    val directFresh = s.direct && System.currentTimeMillis() - s.receivedAtMs < 30_000
+                    if (directFresh || r == null) base
                     else base.copy(reading = r, receivedAtMs = System.currentTimeMillis() - (d.ageSeconds ?: 0) * 1000)
                 }
             }
