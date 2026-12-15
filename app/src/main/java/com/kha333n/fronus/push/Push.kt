@@ -105,7 +105,7 @@ class Push(private val context: Context, private val prefs: Prefs, private val a
                 context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
             )
             val n = NotificationCompat.Builder(context, FronusApp.ALERTS_CHANNEL)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(title)
                 .setContentText(body ?: "Tap to open")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body ?: "Tap to open"))

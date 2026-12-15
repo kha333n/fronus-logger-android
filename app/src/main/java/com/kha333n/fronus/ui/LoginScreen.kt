@@ -53,7 +53,7 @@ fun LoginScreen(savedServer: String) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(Icons.sun, contentDescription = null, tint = C.sun, modifier = Modifier.padding(top = 40.dp).size(44.dp))
-        ScreenTitle("Fronus")
+        ScreenTitle("Home Solar")
         Text("Sign in to your logger's server.", color = C.muted, fontSize = 14.sp)
         OutlinedTextField(
             server, { server = it.trim() }, label = { Text("Server address") }, singleLine = true, shape = fieldShape,

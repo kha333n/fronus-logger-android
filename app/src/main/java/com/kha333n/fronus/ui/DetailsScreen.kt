@@ -80,7 +80,7 @@ fun DetailsScreen(onBack: () -> Unit, onOpenControl: () -> Unit, vm: DetailsView
             )
         }
         Text(
-            (ageSec?.let { "Updated ${ageText(it)}" } ?: "Waiting for data") + " · " + (d?.model ?: "Fronus inverter"),
+            (ageSec?.let { "Updated ${ageText(it)}" } ?: "Waiting for data") + " · " + (d?.model ?: "Inverter"),
             fontSize = 13.sp, color = C.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
         )
         if (s.error != null) ErrorLine("Can't reach the server: ${s.error}", Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))

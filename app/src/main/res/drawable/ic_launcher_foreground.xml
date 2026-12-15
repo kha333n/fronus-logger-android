@@ -1,6 +1,18 @@
+<!-- Sun with a bolt inside a battery-level ring. Keep in step with ic_launcher_monochrome and ic_notify. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFC04D" android:pathData="M54,54m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
-    <path android:strokeColor="#FFC04D" android:strokeWidth="5" android:strokeLineCap="round"
-        android:pathData="M54,26V32M54,76V82M26,54H32M76,54H82M34.2,34.2L38.4,38.4M69.6,69.6L73.8,73.8M34.2,73.8L38.4,69.6M69.6,38.4L73.8,34.2" />
+    <path android:strokeColor="#2A3340" android:strokeWidth="5.5" android:strokeLineCap="round"
+        android:pathData="M34.91,73.09A27,27 0,1 1,73.09 73.09" />
+    <path android:strokeColor="#5EE0A8" android:strokeWidth="5.5" android:strokeLineCap="round"
+        android:pathData="M34.91,73.09A27,27 0,1 1,78.47 42.59" />
+    <path android:pathData="M37,54a17,17 0,1 1,34 0a17,17 0,1 1,-34 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="43.8" android:startY="40.4" android:endX="64.2" android:endY="69.3">
+                <item android:offset="0" android:color="#FFFFDC80" />
+                <item android:offset="1" android:color="#FFFFA63A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#141A22" android:pathData="M57.5,41L46.5,56.5L53.2,56.5L50.5,67L61.5,51.5L54.8,51.5Z" />
 </vector>

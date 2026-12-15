@@ -25,8 +25,8 @@ android {
         applicationId = "com.kha333n.fronus"
         minSdk = 26            // Android 8.0
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.4.0"
+        versionCode = 11
+        versionName = "0.4.1"
 
         buildConfigField("String", "FCM_API_KEY", localString("FCM_API_KEY"))
         buildConfigField("String", "FCM_APP_ID", localString("FCM_APP_ID"))
