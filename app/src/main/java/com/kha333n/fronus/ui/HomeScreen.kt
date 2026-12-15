@@ -207,8 +207,7 @@ private fun BatteryCard(r: Reading?, settings: SettingsResponse?) {
     val alertSoc = settings?.gridLostAlertSoc ?: 30
     val relayMode = settings?.value("grid_mode")?.let { canonical(it) }
     val onSoc = settings?.value("grid_on_soc")?.let { canonical(it).toDoubleOrNull()?.roundToInt() }
-    val offSoc = settings?.value("grid_off_soc")?.let { canonical(it).toDoubleOrNull()?.roundToInt() }
-    val auto = relayMode == "auto" && onSoc != null && offSoc != null
+    val auto = relayMode == "auto" && onSoc != null
     val low = soc != null && soc <= alertSoc
     val charge = r?.chargeW ?: 0.0
     val discharge = r?.dischargeW ?: 0.0
@@ -254,8 +253,7 @@ private fun BatteryCard(r: Reading?, settings: SettingsResponse?) {
         // Markers under the cells: the relay's on/off levels, and the alert level once the battery is below it.
         val markers = buildList {
             if (auto) {
-                add(Triple(onSoc, "$onSoc", C.grid))
-                add(Triple(offSoc, "$offSoc", C.grid))
+                add(Triple(onSoc!!, "$onSoc", C.grid))
             }
             if (low) {
                 removeAll { it.first == alertSoc }
@@ -277,9 +275,9 @@ private fun BatteryCard(r: Reading?, settings: SettingsResponse?) {
         }
 
         val caption = when {
-            low && auto -> "Below your $alertSoc% alert. Relay reconnects at $onSoc%."
+            low && auto -> "Below your $alertSoc% alert. The grid comes in if solar falls short."
             low -> "Below your $alertSoc% alert."
-            auto -> "Grid relay connects at $onSoc% and disconnects at $offSoc%"
+            auto -> "Grid only below $onSoc% and only while solar is short"
             relayMode == "on" -> "Grid relay keeps the grid connected"
             relayMode == "off" -> "Grid relay keeps the grid disconnected"
             else -> null

@@ -92,7 +92,8 @@ import java.util.Locale
 data class ControlValues(
     val gridMode: String = "on",
     val onSoc: Int = 30,
-    val offSoc: Int = 80,
+    val solarMargin: Int = 20,
+    val switchMin: Int = 10,
     val tariff: String = "",
     val gridLostSoc: Int = 30,     // alert when the grid is lost at or below this battery %
     val lossW: Int = 100,          // the inverter's own draw from the grid
@@ -120,8 +121,9 @@ data class ControlState(
         val e = edit
         return buildList {
             if (e.gridMode != old.gridMode) add(Change("Relay", relayName(old.gridMode), relayName(e.gridMode), false))
-            if (e.onSoc != old.onSoc) add(Change("Connect at", "${old.onSoc}%", "${e.onSoc}%", false))
-            if (e.offSoc != old.offSoc) add(Change("Disconnect at", "${old.offSoc}%", "${e.offSoc}%", false))
+            if (e.onSoc != old.onSoc) add(Change("Battery reserve", "${old.onSoc}%", "${e.onSoc}%", false))
+            if (e.solarMargin != old.solarMargin) add(Change("Solar margin", "${old.solarMargin}%", "${e.solarMargin}%", false))
+            if (e.switchMin != old.switchMin) add(Change("Wait between switches", "${old.switchMin} min", "${e.switchMin} min", false))
             if (e.gridLostSoc != old.gridLostSoc) add(Change("Alert at", "${old.gridLostSoc}%", "${e.gridLostSoc}%", false))
             if (e.lossW != old.lossW) add(Change("Own use", "${old.lossW} W", "${e.lossW} W", false))
             if (e.tariff != old.tariff) add(Change("Price", priceText(old.tariff), priceText(e.tariff), false))
@@ -155,7 +157,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         return ControlValues(
             gridMode = str("grid_mode") ?: "on",
             onSoc = int("grid_on_soc") ?: 30,
-            offSoc = int("grid_off_soc") ?: 80,
+            solarMargin = int("grid_solar_margin") ?: 20,
+            switchMin = int("grid_switch_min") ?: 10,
             tariff = r.tariffPerKwh?.let { plainNumber(it) } ?: "",
             gridLostSoc = r.gridLostAlertSoc ?: 30,
             lossW = r.inverterLossW,
@@ -204,7 +207,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         return ControlValues(
             gridMode = pick(edit.gridMode, oldSaved.gridMode, fresh.gridMode),
             onSoc = pick(edit.onSoc, oldSaved.onSoc, fresh.onSoc),
-            offSoc = pick(edit.offSoc, oldSaved.offSoc, fresh.offSoc),
+            solarMargin = pick(edit.solarMargin, oldSaved.solarMargin, fresh.solarMargin),
+            switchMin = pick(edit.switchMin, oldSaved.switchMin, fresh.switchMin),
             tariff = pick(edit.tariff, oldSaved.tariff, fresh.tariff),
             gridLostSoc = pick(edit.gridLostSoc, oldSaved.gridLostSoc, fresh.gridLostSoc),
             lossW = pick(edit.lossW, oldSaved.lossW, fresh.lossW),
@@ -226,7 +230,8 @@ class ControlViewModel(app: Application) : AndroidViewModel(app) {
         val changes = buildJsonObject {
             if (e.gridMode != old.gridMode) put("grid_mode", e.gridMode)
             if (e.onSoc != old.onSoc) put("grid_on_soc", e.onSoc)
-            if (e.offSoc != old.offSoc) put("grid_off_soc", e.offSoc)
+            if (e.solarMargin != old.solarMargin) put("grid_solar_margin", e.solarMargin)
+            if (e.switchMin != old.switchMin) put("grid_switch_min", e.switchMin)
             if (e.gridLostSoc != old.gridLostSoc) put("grid_lost_alert_soc", e.gridLostSoc)
             if (e.lossW != old.lossW) put("inverter_loss_w", e.lossW)
             if (e.tariff != old.tariff) {
@@ -296,7 +301,7 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
                 )
             }
 
-            RelayCard(e, live.reading?.soc, live.device?.relayCutsGrid ?: true, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
+            RelayCard(e, live.reading?.soc, live.device?.relayCutsGrid ?: true, live.device?.logger?.relay, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
             MoreCard(s, vm, onPickDate = { pickDate = true }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
             // Other inverter settings are set on the inverter itself; this section only
@@ -392,7 +397,7 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
 }
 
 @Composable
-private fun RelayCard(e: ControlValues, soc: Double?, wired: Boolean, vm: ControlViewModel, modifier: Modifier) {
+private fun RelayCard(e: ControlValues, soc: Double?, wired: Boolean, why: String?, vm: ControlViewModel, modifier: Modifier) {
     Panel(modifier) {
         SectionTitle("Grid relay on the logger")
         Text(
@@ -409,49 +414,58 @@ private fun RelayCard(e: ControlValues, soc: Double?, wired: Boolean, vm: Contro
             Modifier.padding(top = 12.dp), height = 36.dp, fontSize = 13.sp, background = C.bg, bordered = false,
         )
         if (e.gridMode == "auto") {
-            RelayBar(soc, e.onSoc, e.offSoc, Modifier.padding(top = 18.dp))
+            Text(
+                "The grid comes in only when the battery is at or below the reserve and solar is below what the house " +
+                    "uses. It goes off again once solar is ${e.solarMargin}% above the house, even on a low battery. " +
+                    "At least ${e.switchMin} min between switches.",
+                fontSize = 12.sp, lineHeight = 17.sp, color = C.soft, modifier = Modifier.padding(top = 12.dp),
+            )
+            RelayBar(soc, e.onSoc, Modifier.padding(top = 14.dp))
             BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp).padding(top = 4.dp)) {
-                // Close together, the labels sit either side of their marks instead of on top of each other.
-                val close = e.offSoc - e.onSoc < 12
                 Text(
-                    "${e.onSoc}", fontSize = 11.sp, color = C.muted, style = Num, textAlign = if (close) TextAlign.End else TextAlign.Center,
-                    modifier = Modifier.offset(x = maxWidth * (e.onSoc / 100f) - if (close) 27.dp else 12.dp).width(24.dp),
-                )
-                Text(
-                    "${e.offSoc}", fontSize = 11.sp, color = C.muted, style = Num, textAlign = if (close) TextAlign.Start else TextAlign.Center,
-                    modifier = Modifier.offset(x = maxWidth * (e.offSoc / 100f) + if (close) 3.dp else (-12).dp).width(24.dp),
+                    "${e.onSoc}", fontSize = 11.sp, color = C.muted, style = Num, textAlign = TextAlign.Center,
+                    modifier = Modifier.offset(x = maxWidth * (e.onSoc / 100f) - 12.dp).width(24.dp),
                 )
                 if (soc != null) Text("now ${pct(soc)}", fontSize = 11.sp, color = C.muted, style = Num, modifier = Modifier.align(Alignment.TopEnd))
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 BoxStepper(
-                    "Connect grid at", "${e.onSoc}%",
-                    { vm.edit { it.copy(onSoc = (it.onSoc - 5).coerceIn(5, it.offSoc - 5)) } },
-                    { vm.edit { it.copy(onSoc = (it.onSoc + 5).coerceIn(5, it.offSoc - 5)) } },
+                    "Battery reserve", "${e.onSoc}%",
+                    { vm.edit { it.copy(onSoc = (it.onSoc - 5).coerceIn(5, 95)) } },
+                    { vm.edit { it.copy(onSoc = (it.onSoc + 5).coerceIn(5, 95)) } },
                     Modifier.weight(1f),
                 )
                 BoxStepper(
-                    "Disconnect at", "${e.offSoc}%",
-                    { vm.edit { it.copy(offSoc = (it.offSoc - 5).coerceIn(it.onSoc + 5, 100)) } },
-                    { vm.edit { it.copy(offSoc = (it.offSoc + 5).coerceIn(it.onSoc + 5, 100)) } },
+                    "Solar margin", "${e.solarMargin}%",
+                    { vm.edit { it.copy(solarMargin = (it.solarMargin - 5).coerceIn(0, 200)) } },
+                    { vm.edit { it.copy(solarMargin = (it.solarMargin + 5).coerceIn(0, 200)) } },
                     Modifier.weight(1f),
                 )
             }
+            BoxStepper(
+                "Wait between switches", "${e.switchMin} min",
+                { vm.edit { it.copy(switchMin = (if (it.switchMin <= 5) it.switchMin - 1 else it.switchMin - 5).coerceIn(1, 60)) } },
+                { vm.edit { it.copy(switchMin = (if (it.switchMin < 5) it.switchMin + 1 else it.switchMin + 5).coerceIn(1, 60)) } },
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+            )
         }
+        if (why != null) Text(
+            "Now: $why", fontSize = 12.sp, lineHeight = 17.sp, color = C.muted, style = Num, modifier = Modifier.padding(top = 12.dp),
+        )
     }
 }
 
-/** Battery bar with the relay's on–off band striped across it and the current charge filled in. */
+/** Battery bar with the reserve (where the grid may come in) striped and the current charge filled in. */
 @Composable
-private fun RelayBar(soc: Double?, on: Int, off: Int, modifier: Modifier) {
+private fun RelayBar(soc: Double?, reserve: Int, modifier: Modifier) {
     Canvas(
         modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(8.dp))
-            .semantics { contentDescription = "Battery now ${soc?.let { pct(it) } ?: "unknown"}; grid connects at $on% and disconnects at $off%" },
+            .semantics { contentDescription = "Battery now ${soc?.let { pct(it) } ?: "unknown"}; grid only at or below $reserve%" },
     ) {
         drawRect(C.track)
         if (soc != null) drawRect(C.battery.copy(alpha = 0.85f), size = Size(size.width * (soc / 100f).toFloat().coerceIn(0f, 1f), size.height))
-        val l = size.width * on / 100f
-        val r = size.width * off / 100f
+        val l = 0f
+        val r = size.width * reserve / 100f
         clipRect(left = l, right = r) {
             drawRect(C.grid.copy(alpha = 0.2f), Offset(l, 0f), Size(r - l, size.height))
             // 45° stripes, 4 dp thick every 8 dp across (like the design's 135° repeating gradient).
@@ -470,7 +484,7 @@ private fun MoreCard(s: ControlState, vm: ControlViewModel, onPickDate: () -> Un
     val e = s.edit
     Panel(modifier, padding = 16.dp) {
         StepperRow(
-            "Grid-loss alert", "When the grid is lost at or below this battery level", "${e.gridLostSoc}%",
+            "Grid-loss alert", "Grid off, battery at or below this, and solar short of the house", "${e.gridLostSoc}%",
             { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc - 5).coerceIn(5, 95)) } },
             { vm.edit { it.copy(gridLostSoc = (it.gridLostSoc + 5).coerceIn(5, 95)) } },
             Modifier.drawHairlineBelow(), changed = e.gridLostSoc != s.saved?.gridLostSoc,

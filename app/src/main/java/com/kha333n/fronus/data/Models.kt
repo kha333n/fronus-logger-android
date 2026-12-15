@@ -113,6 +113,8 @@ data class LoggerInfo(
     val ip: String? = null,
     val ssid: String? = null,
     @SerialName("last_upload_at") val lastUploadAt: Long? = null,
+    /** Why the grid relay is as it is now, in the logger's words. */
+    val relay: String? = null,
 )
 
 @Serializable
