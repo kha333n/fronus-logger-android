@@ -55,9 +55,10 @@ import kotlin.math.roundToInt
 /** Where the grid stands, as Home shows it. */
 enum class GridState { Importing, Standby, Lost, RelayOff, Unknown }
 
-fun gridState(r: Reading?): GridState = when {
+/** [relayCutsGrid] false: the relay is not wired in, so no grid voltage is a real outage whatever it says. */
+fun gridState(r: Reading?, relayCutsGrid: Boolean = true): GridState = when {
     r?.gridV == null -> GridState.Unknown
-    !r.gridPresent && !r.gridConnected -> GridState.RelayOff
+    !r.gridPresent && !r.gridConnected && relayCutsGrid -> GridState.RelayOff
     !r.gridPresent -> GridState.Lost
     r.mode == "L" -> GridState.Importing
     else -> GridState.Standby
@@ -110,11 +111,12 @@ fun FlowHero(
     alertActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    relayCutsGrid: Boolean = true,
 ) {
     val reduced = rememberReducedMotion()
     val pv = r?.pvW ?: 0.0
     val day = pv > FLOW_MIN_W
-    val grid = gridState(r)
+    val grid = gridState(r, relayCutsGrid)
 
     // One slow clock drives every dash (fast routes run it twice as fast) and one the halos.
     val transition = rememberInfiniteTransition(label = "flow")

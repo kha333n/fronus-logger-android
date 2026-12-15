@@ -296,7 +296,7 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
                 )
             }
 
-            RelayCard(e, live.reading?.soc, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
+            RelayCard(e, live.reading?.soc, live.device?.relayCutsGrid ?: true, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
             MoreCard(s, vm, onPickDate = { pickDate = true }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
             // Other inverter settings are set on the inverter itself; this section only
@@ -392,12 +392,16 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
 }
 
 @Composable
-private fun RelayCard(e: ControlValues, soc: Double?, vm: ControlViewModel, modifier: Modifier) {
+private fun RelayCard(e: ControlValues, soc: Double?, wired: Boolean, vm: ControlViewModel, modifier: Modifier) {
     Panel(modifier) {
         SectionTitle("Grid relay on the logger")
         Text(
             "Switches the grid wire into the inverter. It does not change the inverter's mode.",
             fontSize = 12.sp, lineHeight = 17.sp, color = C.muted, modifier = Modifier.padding(top = 4.dp),
+        )
+        if (!wired) Text(
+            "Not wired in yet: grid voltage stays when the relay opens, so these settings only switch the logger's output.",
+            fontSize = 12.sp, lineHeight = 17.sp, color = C.sun, modifier = Modifier.padding(top = 6.dp),
         )
         Segmented(
             listOf("auto" to "Auto", "on" to "Grid on", "off" to "Grid off"), e.gridMode,

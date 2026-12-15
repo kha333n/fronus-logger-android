@@ -156,6 +156,8 @@ data class Device(
     @SerialName("active_alerts") val activeAlerts: List<Alert> = emptyList(),
     @SerialName("settings_pending") val settingsPending: Boolean = false,
     @SerialName("inverter_loss_w") val inverterLossW: Int = 100,
+    /** False while the logger's relay is not wired into the grid line (server works it out). */
+    @SerialName("relay_cuts_grid") val relayCutsGrid: Boolean = true,
     @Serializable(with = TotalsOrNull::class) @SerialName("today_totals") val todayTotals: Totals? = null,
     /** What the inverter reports now: setting key → semantic value. */
     @Serializable(with = JsonObjectOrNull::class) val inverter: JsonObject? = null,

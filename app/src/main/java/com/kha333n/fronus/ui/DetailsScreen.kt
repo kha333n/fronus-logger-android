@@ -89,7 +89,17 @@ fun DetailsScreen(onBack: () -> Unit, onOpenControl: () -> Unit, vm: DetailsView
             InfoRow("Voltage", one(r?.gridV, " V"))
             InfoRow("Frequency", one(r?.gridHz, " Hz"))
             InfoRow("Estimated import", watts(r?.gridW))
-            InfoRow("Relay", r?.let { if (it.gridConnected) "Connected" else "Disconnected" } ?: "–", divider = false)
+            val wired = d?.relayCutsGrid ?: true
+            InfoRow(
+                "Relay",
+                r?.let {
+                    when {
+                        wired -> if (it.gridConnected) "Connected" else "Disconnected"
+                        else -> (if (it.gridConnected) "On" else "Off") + " · not wired in"
+                    }
+                } ?: "–",
+                divider = false,
+            )
         }
         Section("Output") {
             InfoRow("Voltage", one(r?.outV, " V"))
