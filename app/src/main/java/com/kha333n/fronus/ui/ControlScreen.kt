@@ -304,8 +304,8 @@ fun ControlScreen(vm: ControlViewModel = viewModel()) {
             RelayCard(e, live.reading?.soc, live.device?.relayCutsGrid ?: true, live.device?.logger?.relay, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp))
             MoreCard(s, vm, onPickDate = { pickDate = true }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
-            // Other inverter settings are set on the inverter itself; this section only
-            // appears if the server ever offers more than the two priorities.
+            // The other settings the server lets the app change (input range, grid charging
+            // current, on/off options), drawn generically from `options`.
             val others = s.options.filter { it.key !in PRIORITY_KEYS }
             if (others.isNotEmpty()) {
                 SectionTitle("Inverter settings", Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp))
