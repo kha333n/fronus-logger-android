@@ -166,6 +166,18 @@ fun DetailsScreen(onBack: () -> Unit, onOpenControl: () -> Unit, vm: DetailsView
             InfoRow("IP address", log?.ip ?: d?.local?.ip ?: "–")
             InfoRow("Wi-Fi network", log?.ssid ?: d?.local?.ssid ?: "–")
             InfoRow("Signal", log?.rssi?.let { "$it dBm" } ?: "–")
+            // Noise on the inverter cable: the logger retries and skips a 10 s reading it can't read cleanly.
+            log?.linkOkPct?.let { pct ->
+                InfoRow("Inverter link", "$pct% clean (10 min)", valueColor = if (pct < 80) C.alert else C.text)
+            }
+            log?.skipped1h?.let { skipped ->
+                val total = skipped + (log?.kept1h ?: 0)
+                InfoRow(
+                    "Readings skipped",
+                    if (total > 0) "$skipped of $total (1 h)" else "$skipped (1 h)",
+                    valueColor = if (total > 0 && skipped * 10 > total) C.alert else C.text,
+                )
+            }
             InfoRow("Free memory", log?.freeHeap?.let { "${it / 1024} kB" } ?: "–")
             InfoRow("Uptime", log?.uptimeS?.let { durationText(it) } ?: "–")
             InfoRow("Queued readings", log?.queued?.toString() ?: "–")

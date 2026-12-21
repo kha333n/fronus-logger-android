@@ -115,6 +115,12 @@ data class LoggerInfo(
     @SerialName("last_upload_at") val lastUploadAt: Long? = null,
     /** Why the grid relay is as it is now, in the logger's words. */
     val relay: String? = null,
+    /** Inverter cable link (fw 0.6.3+): share of clean replies and failed replies, last 10 minutes. */
+    @SerialName("link_ok_pct") val linkOkPct: Int? = null,
+    @SerialName("link_errors_10m") val linkErrors10m: Int? = null,
+    /** 10 s readings in the last hour: skipped (no clean reply in that slot) and recorded. */
+    @SerialName("skipped_1h") val skipped1h: Int? = null,
+    @SerialName("kept_1h") val kept1h: Int? = null,
 )
 
 @Serializable

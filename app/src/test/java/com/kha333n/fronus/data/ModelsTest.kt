@@ -30,7 +30,8 @@ class ModelsTest {
         val d = ApiJson.decodeFromString<Device>(
             """{"name":"fronus-inverter","latest":{"ts":1,"ac_charging":true,"scc_charging":null,"pv_a":4.2},
                "local":[],"inverter":{"output_priority":"sbu","bulk_v":56.4,"back_to_battery_v":0,"buzzer":null},
-               "logger":{"fw":"0.4.0","rssi":-61,"free_heap":145000,"uptime_s":86400,"last_upload_at":null},
+               "logger":{"fw":"0.4.0","rssi":-61,"free_heap":145000,"uptime_s":86400,"last_upload_at":null,
+                        "link_ok_pct":83,"link_errors_10m":41,"skipped_1h":12,"kept_1h":348},
                "today_totals":{"pv_kwh":6.1,"load_kwh":6.9,"house_sun_kwh":3.1,"house_batt_kwh":1.4,"house_grid_kwh":2.4,
                                "self_powered_pct":null,"saved":243,"wasted":184,"savings":243,"currency":"PKR","price_now":54}}""",
         )
@@ -40,6 +41,9 @@ class ModelsTest {
         assertEquals("0", canonical(d.inverter?.get("back_to_battery_v")))
         assertEquals("", canonical(d.inverter?.get("buzzer")))
         assertEquals(-61, d.logger?.rssi)
+        assertEquals(83, d.logger?.linkOkPct)
+        assertEquals(12, d.logger?.skipped1h)
+        assertEquals(348, d.logger?.kept1h)
         val t = d.todayTotals!!
         assertEquals(65.2, t.selfPowered!!, 0.1)   // computed from the split when the server sends null
         assertEquals(184.0, t.wasted)
