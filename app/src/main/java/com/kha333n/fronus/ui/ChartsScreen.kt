@@ -15,8 +15,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,8 +49,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -369,97 +367,104 @@ private fun AnnotatedString.Builder.part(label: String, value: String, color: Co
 private fun DayCharts(series: List<JsonObject>, date: LocalDate, settings: SettingsResponse?, shownAt: Int, loading: Boolean) {
     val points = remember(series) { series.map { split(it, "w") }.sortedBy { it.t } }
     var picked by remember(series) { mutableStateOf<Int?>(null) }
+    val zoom = remember(date) { ChartZoom() }   // shared by the power and battery charts
     val grow = rememberGrow(shownAt)
     val tm = rememberTextMeasurer()
     val dayStart = date.atStartOfDay(ZONE).toEpochSecond()
     val now by tickingNow()
     val nowSec = now / 1000
     val isToday = nowSec in dayStart until dayStart + 86_400
-    val maxW = points.maxOfOrNull { maxOf(it.house ?: 0.0, it.pv ?: 0.0) } ?: 0.0
-    val (stepW, topW) = remember(maxW) { axisSteps(maxOf(maxW, 400.0)) }
+    // What is on screen; the power scale fits it, so zooming into the night shows small loads properly.
+    val visFrom = dayStart + (zoom.start * 86_400).toLong()
+    val visTo = minOf(dayStart + 86_400, visFrom + (zoom.span * 86_400).toLong())
+    val maxW = points.filter { it.t + 2 * SLOT_MID >= visFrom && it.t <= visTo }
+        .maxOfOrNull { maxOf(it.house ?: 0.0, it.pv ?: 0.0) } ?: 0.0
+    val (stepW, topW) = remember(maxW, zoom.zoomed) { axisSteps(maxOf(maxW, if (zoom.zoomed) 100.0 else 400.0)) }
     val gridOff = remember(points) { spans(points) { it.gridOff } }
     val hasEstimate = points.any { it.estimated }
+    val ticks = timeTicks(visFrom, visTo, dayStart)
 
-    fun pickAt(x: Float, left: Float, right: Float) {
+    fun pickAt(frac: Float) {
         if (points.isEmpty()) return
-        val sec = dayStart + ((x - left) / (right - left) * 86_400).toLong() - SLOT_MID
+        val sec = dayStart + (frac * 86_400).toLong() - SLOT_MID
         val i = points.indices.minBy { abs(points[it].t - sec) }
         picked = if (abs(points[i].t - sec) <= GAP_SEC) i else null
     }
+    val gestures = Modifier.zoomPan(zoom, maxZoom = 24f, key = points, onTap = ::pickAt, onScrub = ::pickAt)
 
     Legend(gridOff = gridOff.isNotEmpty(), estimated = hasEstimate)
     DayReadout(points, picked, Modifier.padding(top = 12.dp))
     Canvas(
-        Modifier.fillMaxWidth().height(200.dp).padding(top = 6.dp)
-            .semantics { contentDescription = "Home power by source through the day, solar production as a line, grid-off times shaded. Tap or drag to read a time." }
-            .pointerInput(points) { detectTapGestures { pickAt(it.x, 34.dp.toPx(), size.width - 4.dp.toPx()) } }
-            .pointerInput(points) {
-                detectHorizontalDragGestures { change, _ -> pickAt(change.position.x, 34.dp.toPx(), size.width - 4.dp.toPx()) }
-            },
+        Modifier.fillMaxWidth().height(220.dp).padding(top = 6.dp)
+            .semantics { contentDescription = "Home power by source through the day, solar production as a line, grid-off times shaded. Tap or drag to read a time, pinch to zoom." }
+            .then(gestures),
     ) {
-        val left = 34.dp.toPx()
-        val right = size.width - 4.dp.toPx()
+        val left = PLOT_LEFT.toPx()
+        val right = size.width - PLOT_RIGHT.toPx()
         val top = 8.dp.toPx()
         val base = size.height - 20.dp.toPx()
         val g = grow.value
-        fun x(t: Long) = left + ((t - dayStart).toFloat() / 86_400f) * (right - left)
+        fun x(t: Long) = zoom.px((t - dayStart).toFloat() / 86_400f, left, right)
         fun xm(t: Long) = x(t + SLOT_MID)
         fun y(w: Double) = base - (w / topW).toFloat().coerceIn(0f, 1.05f) * (base - top) * g
 
-        // Grid off: a pale wash over the plot and a solid mark on the time axis.
-        gridOff.forEach { (a, b) ->
-            val x0 = x(a).coerceAtLeast(left)
-            val x1 = x(b).coerceAtMost(right)
-            drawRect(C.alert.copy(alpha = 0.07f), Offset(x0, top), Size(x1 - x0, base - top))
-            drawRect(C.alert.copy(alpha = 0.6f), Offset(x0, base + 1.dp.toPx()), Size(x1 - x0, 3.dp.toPx()))
-        }
         yAxis(tm, stepW, topW, "kW", left, top, base, scale = 1000.0)
-        listOf(6, 12, 18).forEach { h ->
-            val hx = left + (right - left) * h / 24f
-            drawLine(Color.White.copy(alpha = 0.04f), Offset(hx, top), Offset(hx, base), 1f)
-        }
-
-        runs(points) { it.house != null }.forEach { run ->
-            val xs = run.map { xm(it.t) }
-            // solar made: a soft glow behind the house areas
-            run.filter { it.pv != null }.takeIf { it.size > 1 }?.let { pvRun ->
-                val fill = Path()
-                pvRun.forEachIndexed { i, p -> if (i == 0) fill.moveTo(xm(p.t), y(p.pv!!)) else fill.lineTo(xm(p.t), y(p.pv!!)) }
-                fill.lineTo(xm(pvRun.last().t), base); fill.lineTo(xm(pvRun.first().t), base); fill.close()
-                drawPath(fill, Brush.verticalGradient(listOf(C.sun.copy(alpha = 0.13f), C.sun.copy(alpha = 0.0f)), startY = top, endY = base))
+        clipRect(left = left, top = 0f, right = right, bottom = size.height) {
+            // Grid off: a pale wash over the plot and a solid mark on the time axis.
+            gridOff.forEach { (a, b) ->
+                val x0 = x(a).coerceAtLeast(left)
+                val x1 = x(b).coerceAtMost(right)
+                if (x1 > x0) {
+                    drawRect(C.alert.copy(alpha = 0.07f), Offset(x0, top), Size(x1 - x0, base - top))
+                    drawRect(C.alert.copy(alpha = 0.6f), Offset(x0, base + 1.dp.toPx()), Size(x1 - x0, 3.dp.toPx()))
+                }
             }
-            val s1 = run.map { it.sun!! }
-            val s2 = run.mapIndexed { i, p -> s1[i] + p.batt!! }
-            val s3 = run.mapIndexed { i, p -> s2[i] + p.grid!! }
-            band(xs, null, s1, ::y, C.sun)
-            band(xs, s1, s2, ::y, C.battery)
-            band(xs, s2, s3, ::y, C.grid)
-        }
-        // Estimated load (the inverter cannot measure small loads on grid): dimmed.
-        runs(points) { it.house != null && it.estimated }.forEach { run ->
-            band(run.map { xm(it.t) }, null, run.map { it.house!! }, ::y, C.card.copy(alpha = 0.6f))
-        }
-        runs(points) { it.pv != null }.forEach { run ->
-            val line = Path()
-            run.forEachIndexed { i, p -> if (i == 0) line.moveTo(xm(p.t), y(p.pv!!)) else line.lineTo(xm(p.t), y(p.pv!!)) }
-            drawPath(line, C.sun, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
-        }
+            ticks.forEach { (t, _) ->
+                val hx = x(t)
+                if (hx > left + 1 && hx < right - 1) drawLine(Color.White.copy(alpha = 0.04f), Offset(hx, top), Offset(hx, base), 1f)
+            }
 
-        if (isToday) {
-            val nx = x(nowSec)
-            drawLine(C.text.copy(alpha = 0.35f), Offset(nx, top), Offset(nx, base), 1.dp.toPx())
+            runs(points) { it.house != null }.forEach { run ->
+                val xs = run.map { xm(it.t) }
+                // solar made: a soft glow behind the house areas
+                run.filter { it.pv != null }.takeIf { it.size > 1 }?.let { pvRun ->
+                    val fill = Path()
+                    pvRun.forEachIndexed { i, p -> if (i == 0) fill.moveTo(xm(p.t), y(p.pv!!)) else fill.lineTo(xm(p.t), y(p.pv!!)) }
+                    fill.lineTo(xm(pvRun.last().t), base); fill.lineTo(xm(pvRun.first().t), base); fill.close()
+                    drawPath(fill, Brush.verticalGradient(listOf(C.sun.copy(alpha = 0.13f), C.sun.copy(alpha = 0.0f)), startY = top, endY = base))
+                }
+                val s1 = run.map { it.sun!! }
+                val s2 = run.mapIndexed { i, p -> s1[i] + p.batt!! }
+                val s3 = run.mapIndexed { i, p -> s2[i] + p.grid!! }
+                band(xs, null, s1, ::y, C.sun)
+                band(xs, s1, s2, ::y, C.battery)
+                band(xs, s2, s3, ::y, C.grid)
+            }
+            // Estimated load (the inverter cannot measure small loads on grid): dimmed.
+            runs(points) { it.house != null && it.estimated }.forEach { run ->
+                band(run.map { xm(it.t) }, null, run.map { it.house!! }, ::y, C.card.copy(alpha = 0.6f))
+            }
+            runs(points) { it.pv != null }.forEach { run ->
+                val line = Path()
+                run.forEachIndexed { i, p -> if (i == 0) line.moveTo(xm(p.t), y(p.pv!!)) else line.lineTo(xm(p.t), y(p.pv!!)) }
+                drawPath(line, C.sun, style = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+            }
+
+            if (isToday) {
+                val nx = x(nowSec)
+                drawLine(C.text.copy(alpha = 0.35f), Offset(nx, top), Offset(nx, base), 1.dp.toPx())
+            }
+            picked?.let { i ->
+                val p = points[i]
+                val px = xm(p.t)
+                drawLine(C.text.copy(alpha = 0.6f), Offset(px, top), Offset(px, base), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+                p.house?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.text, 3.5.dp.toPx(), Offset(px, y(it))) }
+                p.pv?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.sun, 3.5.dp.toPx(), Offset(px, y(it))) }
+            }
         }
-        picked?.let { i ->
-            val p = points[i]
-            val px = xm(p.t)
-            drawLine(C.text.copy(alpha = 0.6f), Offset(px, top), Offset(px, base), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
-            p.house?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.text, 3.5.dp.toPx(), Offset(px, y(it))) }
-            p.pv?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.sun, 3.5.dp.toPx(), Offset(px, y(it))) }
-        }
-        listOf("00", "06", "12", "18", "24").forEachIndexed { i, label ->
+        ticks.forEach { (t, label) ->
             val layout = tm.measure(label, axisStyle())
-            val cx = left + (right - left) * i / 4f
-            val lx = when (i) { 0 -> cx; 4 -> cx - layout.size.width; else -> cx - layout.size.width / 2f }
+            val lx = (x(t) - layout.size.width / 2f).coerceIn(left - 2.dp.toPx(), right - layout.size.width)
             drawText(layout, topLeft = Offset(lx, base + 6.dp.toPx()))
         }
         if (points.isEmpty()) {
@@ -467,6 +472,7 @@ private fun DayCharts(series: List<JsonObject>, date: LocalDate, settings: Setti
             drawText(msg, topLeft = Offset((size.width - msg.size.width) / 2f, (top + base) / 2 - msg.size.height / 2f))
         }
     }
+    ZoomBar(zoom, "${hhmm(visFrom)}–${if (visTo >= dayStart + 86_400) "24:00" else hhmm(visTo)}", modifier = Modifier.padding(top = 2.dp))
 
     // Battery % on the same time axis.
     val alertSoc = settings?.gridLostAlertSoc ?: 30
@@ -477,35 +483,48 @@ private fun DayCharts(series: List<JsonObject>, date: LocalDate, settings: Setti
         if (socs.isEmpty()) "–"
         else "low ${pct(socs.minOf { it.second })} · high ${pct(socs.maxOf { it.second })} · ${if (isToday) "now" else "end"} ${pct(socs.last().second)}"
     }
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
         Text("Battery", fontSize = 13.sp, fontWeight = FontWeight.W500, modifier = Modifier.weight(1f))
         Text(summary, fontSize = 12.sp, color = C.muted, style = Num)
     }
     Canvas(
-        Modifier.fillMaxWidth().height(92.dp).padding(top = 6.dp)
-            .semantics { contentDescription = "Battery percent through the day: $summary" },
+        Modifier.fillMaxWidth().height(100.dp).padding(top = 6.dp)
+            .semantics { contentDescription = "Battery percent through the day: $summary" }
+            .then(gestures),
     ) {
-        val left = 34.dp.toPx()
-        val right = size.width - 4.dp.toPx()
+        val left = PLOT_LEFT.toPx()
+        val right = size.width - PLOT_RIGHT.toPx()
         val top = 6.dp.toPx()
         val base = size.height - 4.dp.toPx()
-        fun xm(t: Long) = left + ((t + SLOT_MID - dayStart).toFloat() / 86_400f) * (right - left)
+        fun x(t: Long) = zoom.px((t - dayStart).toFloat() / 86_400f, left, right)
+        fun xm(t: Long) = x(t + SLOT_MID)
         fun y(v: Double) = base - (v / 100.0).toFloat().coerceIn(0f, 1f) * (base - top)
-        gridOff.forEach { (a, b) ->
-            val x0 = (left + ((a - dayStart).toFloat() / 86_400f) * (right - left)).coerceAtLeast(left)
-            val x1 = (left + ((b - dayStart).toFloat() / 86_400f) * (right - left)).coerceAtMost(right)
-            drawRect(C.alert.copy(alpha = 0.07f), Offset(x0, top), Size(x1 - x0, base - top))
-        }
         listOf(0.0, 50.0, 100.0).forEach { v ->
             drawLine(if (v == 0.0) Color.White.copy(alpha = 0.14f) else C.hairline, Offset(left, y(v)), Offset(right, y(v)), 1f)
             if (v > 0) drawText(tm, if (v == 100.0) "100%" else "50", Offset(0f, y(v) - 7.dp.toPx()), axisStyle())
         }
-        runs(points) { it.soc != null }.forEach { run ->
-            val line = Path()
-            run.forEachIndexed { i, p -> if (i == 0) line.moveTo(xm(p.t), y(p.soc!!)) else line.lineTo(xm(p.t), y(p.soc!!)) }
-            val fill = Path().apply { addPath(line); lineTo(xm(run.last().t), base); lineTo(xm(run.first().t), base); close() }
-            drawPath(fill, Brush.verticalGradient(listOf(C.battery.copy(alpha = 0.3f), C.battery.copy(alpha = 0.03f)), startY = top, endY = base))
-            drawPath(line, C.battery, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+        clipRect(left = left, top = 0f, right = right, bottom = size.height) {
+            gridOff.forEach { (a, b) ->
+                val x0 = x(a).coerceAtLeast(left)
+                val x1 = x(b).coerceAtMost(right)
+                if (x1 > x0) drawRect(C.alert.copy(alpha = 0.07f), Offset(x0, top), Size(x1 - x0, base - top))
+            }
+            runs(points) { it.soc != null }.forEach { run ->
+                val line = Path()
+                run.forEachIndexed { i, p -> if (i == 0) line.moveTo(xm(p.t), y(p.soc!!)) else line.lineTo(xm(p.t), y(p.soc!!)) }
+                val fill = Path().apply { addPath(line); lineTo(xm(run.last().t), base); lineTo(xm(run.first().t), base); close() }
+                drawPath(fill, Brush.verticalGradient(listOf(C.battery.copy(alpha = 0.3f), C.battery.copy(alpha = 0.03f)), startY = top, endY = base))
+                drawPath(line, C.battery, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round))
+            }
+            if (isToday) {
+                val nx = x(nowSec)
+                drawLine(C.text.copy(alpha = 0.35f), Offset(nx, top), Offset(nx, base), 1.dp.toPx())
+            }
+            picked?.let { i ->
+                val px = xm(points[i].t)
+                drawLine(C.text.copy(alpha = 0.6f), Offset(px, top), Offset(px, base), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+                points[i].soc?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.battery, 3.5.dp.toPx(), Offset(px, y(it))) }
+            }
         }
         // Levels the logger and the alerts act on, labelled at the right end.
         val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
@@ -517,15 +536,6 @@ private fun DayCharts(series: List<JsonObject>, date: LocalDate, settings: Setti
             drawLine(list.first().second.copy(alpha = 0.7f), Offset(left, y(v)), Offset(right, y(v)), 1.dp.toPx(), pathEffect = dash)
             val label = tm.measure(list.joinToString(" · ") { it.third } + " ${v.roundToInt()}%", axisStyle(list.first().second))
             drawText(label, topLeft = Offset(right - label.size.width, y(v) - label.size.height - 1.dp.toPx()))
-        }
-        if (isToday) {
-            val nx = left + ((nowSec - dayStart).toFloat() / 86_400f) * (right - left)
-            drawLine(C.text.copy(alpha = 0.35f), Offset(nx, top), Offset(nx, base), 1.dp.toPx())
-        }
-        picked?.let { i ->
-            val px = xm(points[i].t)
-            drawLine(C.text.copy(alpha = 0.6f), Offset(px, top), Offset(px, base), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
-            points[i].soc?.let { drawCircle(C.card, 5.dp.toPx(), Offset(px, y(it))); drawCircle(C.battery, 3.5.dp.toPx(), Offset(px, y(it))) }
         }
     }
 }
@@ -602,6 +612,7 @@ private fun DayReadout(points: List<Split>, picked: Int?, modifier: Modifier) {
 private fun BarChart(series: List<JsonObject>, range: String, date: LocalDate, shownAt: Int, loading: Boolean) {
     val points = remember(series) { series.map { split(it, "kwh") }.sortedBy { it.t } }
     var picked by remember(series) { mutableStateOf<Int?>(null) }
+    val zoom = remember(range, date) { ChartZoom() }
     val grow = rememberGrow(shownAt)
     val tm = rememberTextMeasurer()
     val today = LocalDate.now(ZONE)
@@ -628,7 +639,12 @@ private fun BarChart(series: List<JsonObject>, range: String, date: LocalDate, s
             else -> d.year == today.year
         }
     }
-    val maxKwh = points.maxOfOrNull { maxOf(it.house ?: 0.0, it.pv ?: 0.0) } ?: 0.0
+    // Zooming keeps at least about 5 bars on screen; the scale fits the bars shown.
+    val maxZoom = maxOf(1f, slots / 5f)
+    val firstSlot = floor((zoom.start * slots).toDouble() + 1e-4).toInt().coerceIn(0, slots - 1)
+    val lastSlot = (ceil(((zoom.start + zoom.span) * slots).toDouble() - 1e-4).toInt() - 1).coerceIn(firstSlot, slots - 1)
+    val shownPoints = points.filterIndexed { i, p -> slotOf(i, p) in firstSlot..lastSlot }
+    val maxKwh = shownPoints.maxOfOrNull { maxOf(it.house ?: 0.0, it.pv ?: 0.0) } ?: 0.0
     val (step, topKwh) = remember(maxKwh) { axisSteps(maxOf(maxKwh, 1.0)) }
     // Average of whole periods only (the one still running would pull it down), and only from two.
     val whole = points.filter { (it.house ?: 0.0) > 0 && !isCurrent(it) }
@@ -636,6 +652,10 @@ private fun BarChart(series: List<JsonObject>, range: String, date: LocalDate, s
     val per = when (range) { "month" -> "a day"; "year" -> "a month"; else -> "a year" }
     val totalHouse = points.sumOf { it.house ?: 0.0 }
     val totalPv = points.sumOf { it.pv ?: 0.0 }
+    fun hitAt(frac: Float): Int? {
+        val slot = floor((frac * slots).toDouble()).toInt()
+        return points.indices.firstOrNull { slotOf(it, points[it]) == slot }
+    }
 
     Legend()
     val p = picked?.let { points.getOrNull(it) }
@@ -680,64 +700,71 @@ private fun BarChart(series: List<JsonObject>, range: String, date: LocalDate, s
     }
 
     Canvas(
-        Modifier.fillMaxWidth().height(200.dp).padding(top = 6.dp)
-            .semantics { contentDescription = "House energy by source per ${if (range == "month") "day" else if (range == "year") "month" else "year"}, with solar made marked. Tap a bar to read it." }
-            .pointerInput(points, slots) {
-                detectTapGestures { pos ->
-                    val left = 34.dp.toPx()
-                    val right = size.width - 4.dp.toPx()
-                    val slot = floor((pos.x - left) / (right - left) * slots).toInt()
-                    val hit = points.indices.firstOrNull { slotOf(it, points[it]) == slot }
-                    picked = if (hit == picked) null else hit
-                }
-            },
+        Modifier.fillMaxWidth().height(220.dp).padding(top = 6.dp)
+            .semantics { contentDescription = "House energy by source per ${if (range == "month") "day" else if (range == "year") "month" else "year"}, with solar made marked. Tap a bar to read it, pinch to zoom." }
+            .zoomPan(
+                zoom, maxZoom, key = points,
+                onTap = { f -> val hit = hitAt(f); picked = if (hit == picked) null else hit },
+                onScrub = { f -> hitAt(f)?.let { picked = it } },
+            ),
     ) {
-        val left = 34.dp.toPx()
-        val right = size.width - 4.dp.toPx()
+        val left = PLOT_LEFT.toPx()
+        val right = size.width - PLOT_RIGHT.toPx()
         val top = 8.dp.toPx()
         val base = size.height - 20.dp.toPx()
         val g = grow.value
-        val slotW = (right - left) / slots
-        val barW = minOf(slotW * 0.62f, 22.dp.toPx())
+        val slotW = (right - left) / slots * zoom.zoom
+        val barW = minOf(slotW * 0.62f, 40.dp.toPx())
+        fun slotX(slot: Int) = zoom.px(slot.toFloat() / slots, left, right)
         fun h(v: Double) = (v / topKwh).toFloat().coerceIn(0f, 1.05f) * (base - top) * g
 
         yAxis(tm, step, topKwh, "kWh", left, top, base)
-        points.forEachIndexed { i, pt ->
-            val house = pt.house ?: return@forEachIndexed
-            val alpha = if (picked == null || picked == i) 1f else 0.35f
-            val bx = left + slotOf(i, pt) * slotW + (slotW - barW) / 2
-            if (house > 0) {
-                var yTop = base
-                listOf(pt.sun!! to C.sun, pt.batt!! to C.battery, pt.grid!! to C.grid).forEach { (v, c) ->
-                    val hh = h(v)
-                    if (hh <= 0.5f) return@forEach
-                    drawRoundRect(c.copy(alpha = alpha), Offset(bx, yTop - hh), Size(barW, hh - 1f), CornerRadius(2.dp.toPx()))
-                    yTop -= hh
+        clipRect(left = left, top = 0f, right = right, bottom = size.height) {
+            points.forEachIndexed { i, pt ->
+                val house = pt.house ?: return@forEachIndexed
+                val alpha = if (picked == null || picked == i) 1f else 0.35f
+                val bx = slotX(slotOf(i, pt)) + (slotW - barW) / 2
+                if (house > 0) {
+                    var yTop = base
+                    listOf(pt.sun!! to C.sun, pt.batt!! to C.battery, pt.grid!! to C.grid).forEach { (v, c) ->
+                        val hh = h(v)
+                        if (hh <= 0.5f) return@forEach
+                        drawRoundRect(c.copy(alpha = alpha), Offset(bx, yTop - hh), Size(barW, hh - 1f), CornerRadius(2.dp.toPx()))
+                        yTop -= hh
+                    }
                 }
-            }
-            // Solar made that day: a short bar-wide tick.
-            pt.pv?.takeIf { it > 0 }?.let { pv ->
-                val py = base - h(pv)
-                drawLine(C.sun.copy(alpha = alpha), Offset(bx - 2.dp.toPx(), py), Offset(bx + barW + 2.dp.toPx(), py), 2.dp.toPx(), cap = StrokeCap.Round)
+                // Solar made that day: a short bar-wide tick.
+                pt.pv?.takeIf { it > 0 }?.let { pv ->
+                    val py = base - h(pv)
+                    drawLine(C.sun.copy(alpha = alpha), Offset(bx - 2.dp.toPx(), py), Offset(bx + barW + 2.dp.toPx(), py), 2.dp.toPx(), cap = StrokeCap.Round)
+                }
             }
         }
         avgHouse?.let { a ->
             val ay = base - h(a)
-            drawLine(C.text.copy(alpha = 0.4f), Offset(left, ay), Offset(right, ay), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-            val label = tm.measure("avg ${kwhNum(a)}", axisStyle(C.text.copy(alpha = 0.7f)))
-            drawRect(C.card, Offset(right - label.size.width - 4.dp.toPx(), ay - label.size.height - 2.dp.toPx()), Size(label.size.width + 4.dp.toPx(), label.size.height.toFloat()))
-            drawText(label, topLeft = Offset(right - label.size.width - 2.dp.toPx(), ay - label.size.height - 2.dp.toPx()))
+            if (ay >= top) {
+                drawLine(C.text.copy(alpha = 0.4f), Offset(left, ay), Offset(right, ay), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+                val label = tm.measure("avg ${kwhNum(a)}", axisStyle(C.text.copy(alpha = 0.7f)))
+                drawRect(C.card, Offset(right - label.size.width - 4.dp.toPx(), ay - label.size.height - 2.dp.toPx()), Size(label.size.width + 4.dp.toPx(), label.size.height.toFloat()))
+                drawText(label, topLeft = Offset(right - label.size.width - 2.dp.toPx(), ay - label.size.height - 2.dp.toPx()))
+            }
         }
 
+        // Labels thin out to fit; zoomed in, every day (or full month names) fit.
+        val shown = slots / zoom.zoom
         val labels: List<Pair<Int, String>> = when (range) {
-            "month" -> listOf(1, 8, 15, 22, slots).distinct().map { (it - 1) to "$it" }
-            "year" -> (0 until 12).map { it to "JFMAMJJASOND"[it].toString() }
+            "month" -> when {
+                shown <= 10 -> (1..slots).map { (it - 1) to "$it" }
+                shown <= 18 -> (1..slots).filter { it % 2 == 1 }.map { (it - 1) to "$it" }
+                else -> listOf(1, 8, 15, 22, slots).distinct().map { (it - 1) to "$it" }
+            }
+            "year" -> (0 until 12).map { it to if (shown <= 7) monthShort(it + 1) else "JFMAMJJASOND"[it].toString() }
             else -> points.mapIndexed { i, pt -> i to dateOf(pt.t).year.toString() }
                 .let { all -> if (all.size <= 6) all else listOf(all.first(), all.last()) }
         }
-        labels.forEach { (slot, label) ->
+        labels.filter { it.first in firstSlot..lastSlot }.forEach { (slot, label) ->
             val layout = tm.measure(label, axisStyle())
-            val cx = left + slot * slotW + slotW / 2
+            val cx = slotX(slot) + slotW / 2
             drawText(layout, topLeft = Offset((cx - layout.size.width / 2f).coerceIn(left - 4.dp.toPx(), right - layout.size.width), base + 6.dp.toPx()))
         }
         if (points.isEmpty()) {
@@ -745,7 +772,15 @@ private fun BarChart(series: List<JsonObject>, range: String, date: LocalDate, s
             drawText(msg, topLeft = Offset((size.width - msg.size.width) / 2f, (top + base) / 2 - msg.size.height / 2f))
         }
     }
+    val shownRange = when (range) {
+        "month" -> "${firstSlot + 1}–${lastSlot + 1} ${monthShort(date.monthValue)}"
+        "year" -> "${monthShort(firstSlot + 1)}–${monthShort(lastSlot + 1)}"
+        else -> points.getOrNull(firstSlot)?.let { a -> points.getOrNull(lastSlot)?.let { b -> "${dateOf(a.t).year}–${dateOf(b.t).year}" } } ?: ""
+    }
+    ZoomBar(zoom, shownRange, canZoom = maxZoom > 1.2f, modifier = Modifier.padding(top = 2.dp))
 }
+
+private fun monthShort(m: Int): String = LocalDate.of(2000, m, 1).format(DateTimeFormatter.ofPattern("MMM", Locale.US))
 
 /** In = solar + grid + battery out; Out = house + into battery + own use and losses. Then Saved and Wasted with their sums. */
 @Composable
