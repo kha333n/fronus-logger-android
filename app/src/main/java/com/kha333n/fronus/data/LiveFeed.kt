@@ -7,9 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class LiveState(
     val device: Device? = null,       // last device payload from the server
@@ -23,7 +25,8 @@ data class LiveState(
 /**
  * Live data shared by Home, Details and Control. Runs only while a screen collects it:
  * polls the server (every 10 s, 30 s while direct) and, when the logger answers on this
- * network, streams its values directly (server-sent events) instead.
+ * network, streams its values directly (server-sent events) instead. It looks for the logger
+ * every 5 s at first (15 s, then 30 s after repeated misses) and again whenever the network changes.
  */
 class LiveFeed(private val c: Container, scope: CoroutineScope) {
     private val internal = MutableStateFlow(LiveState())
@@ -41,13 +44,27 @@ class LiveFeed(private val c: Container, scope: CoroutineScope) {
             }
         }
         launch {
+            var misses = 0
             while (true) {
                 val info = local
                 if (info != null && c.local.reachable(info)) {
+                    val started = System.currentTimeMillis()
                     runCatching { c.local.events(info).collect { apply(it) } }
                     internal.update { it.copy(direct = false, logger = it.device?.logger) }
+                    // A stream that ran a while just dropped: look again in a second. One that
+                    // died at once counts as a miss, so a refusing logger is not hammered.
+                    if (System.currentTimeMillis() - started > 10_000) { misses = 0; delay(1_000); continue }
                 }
-                delay(if (info == null) 2_000 else 30_000)
+                if (info != null) misses++
+                // Retry soon (a dozing radio can lose one try), then back off for when away from home.
+                // Moving to another network starts over at once.
+                val wait = when {
+                    info == null -> 2_000L
+                    misses <= 3 -> 5_000L
+                    misses <= 6 -> 15_000L
+                    else -> 30_000L
+                }
+                if (withTimeoutOrNull(wait) { c.networkChanged.first() } != null) misses = 0
             }
         }
         internal.collect { send(it) }

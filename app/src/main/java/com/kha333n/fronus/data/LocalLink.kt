@@ -32,7 +32,9 @@ class LocalLink {
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun client(info: LocalInfo, readTimeoutSec: Long) = OkHttpClient.Builder()
-        .connectTimeout(1500, TimeUnit.MILLISECONDS)
+        // The logger and the phone both doze their Wi-Fi radios, so the first packet is sometimes
+        // lost and resent after 1 s (then 3 s). 4 s rides out two resends.
+        .connectTimeout(4000, TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
         .authenticator(DigestAuthenticator(info.username.orEmpty(), info.password.orEmpty()))
         .build()
@@ -43,7 +45,7 @@ class LocalLink {
     suspend fun reachable(info: LocalInfo): Boolean = withContext(Dispatchers.IO) {
         if (info.ip.isNullOrBlank()) return@withContext false
         runCatching {
-            client(info, 3).newCall(Request.Builder().url(base(info) + "/").build()).execute().use { it.isSuccessful }
+            client(info, 5).newCall(Request.Builder().url(base(info) + "/").build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
     }
 

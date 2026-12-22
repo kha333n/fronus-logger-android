@@ -3,6 +3,8 @@ package com.kha333n.fronus
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -15,6 +17,7 @@ import com.kha333n.fronus.work.AlertWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,12 +53,25 @@ class Container(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = Prefs(app)
     val api = Api(prefs)
+
+    /** Fires when the phone moves to another network (e.g. another access point), so the feed looks for the logger again at once. */
+    val networkChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val local = LocalLink()
     val live = LiveFeed(this, scope)
     val push = Push(app, prefs, api)
 
     private val lock = Mutex()
     private var deviceName: String? = null
+
+    init {
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) { networkChanged.tryEmit(Unit) }
+                },
+            )
+        }
+    }
 
     /** The logger to show: the first one the backend knows (this is a one-inverter app). */
     suspend fun deviceName(): String = lock.withLock {
